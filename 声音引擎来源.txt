@@ -1,0 +1,9 @@
+本地声音候选模型：LAION CLAP HTSAT Unfused。
+原模型：https://huggingface.co/laion/clap-htsat-unfused
+原模型标注许可证：Apache License 2.0。
+ONNX 导出：https://huggingface.co/Xenova/clap-htsat-unfused
+固定版本：c28f2883575e590e04d3146ff0713c2448d691ba
+模型通过安装脚本单独下载并校验 SHA256，不包含在源码分享包中。
+预处理使用 48 kHz、1024 点周期 Hann 窗、480 点步长、64 频带 Slaney 归一化 Mel 与 dB 功率谱；已与 Transformers 参考预处理核对。
+相似度是在固定候选标签中比较，不是可靠概率或音源分离。10 秒窗口不能定位短促音效的准确发生时间。
+音效试听库由工作台数学合成，不包含参考片的音乐或音效采样。

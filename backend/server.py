@@ -1,0 +1,388 @@
+from __future__ import annotations
+import copy,json,mimetypes,os,re,shutil,subprocess,zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+from fastapi import FastAPI,Request,UploadFile,File,HTTPException
+from fastapi.responses import FileResponse,JSONResponse
+from fastapi.staticfiles import StaticFiles
+from .core import *
+from .media import *
+from .intelligence import create_plan,analyse_assets,revise,test_provider,remove_range
+from .render import render_project
+from . import concat_bridge
+from .reference import analyse_reference,analyse_motion,apply_reference,current_profile
+from .reference_deep import review_reference,valid_review
+from .reference_audio import analyse_audio,current_audio
+from .reference_tools import scan as scan_reference
+from .audio_semantics import analyse_semantics,current_semantics
+from .sound_design import generate_design,apply_design,synth_effect,KINDS
+from . import editorial,agent_api,recipes,narration,agent_runner,production_build,runtime
+from starlette.concurrency import run_in_threadpool
+
+init();agent_runner.recover();app=FastAPI(title='映序 · AI 剪辑工作台',version=runtime.VERSION)
+@app.middleware('http')
+async def local_only(request:Request,call_next):
+    host=request.url.hostname
+    if host not in ['127.0.0.1','localhost','::1','testserver']:return JSONResponse({'detail':'工作台仅接受本机访问'},403)
+    origin=request.headers.get('origin')
+    if origin and urlparse(origin).hostname not in ['127.0.0.1','localhost','::1']:return JSONResponse({'detail':'拒绝外部网页请求'},403)
+    if request.method in ['POST','PUT','PATCH','DELETE'] and request.headers.get('x-workbench')!='1':return JSONResponse({'detail':'请通过工作台操作'},403)
+    return await call_next(request)
+@app.exception_handler(ValueError)
+async def value_error(request,e):return JSONResponse({'detail':str(e)},400)
+@app.get('/api/health')
+def health():return {'ok':True,'app':'yingxu-workbench',**runtime.status()}
+@app.get('/api/bootstrap')
+def bootstrap():
+    return {'runtime':runtime.status(),'projects':[{'id':p['id'],'name':p['name'],'status':p['status'],'updated':p['updated'],'asset_count':len(p['assets']),'scene_count':len(p['scenes'])} for p in list_projects()],'provider':provider_config(),'system':{'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'concat_installed':bool(concat_bridge.binary()),'concat_path':concat_bridge.binary(),'data_dir':str(DATA),'platform':'Windows'},'jobs':job_list()}
+@app.get('/api/projects/{pid}')
+def project(pid):return {'project':public_project(get_project(pid)),'jobs':job_list(pid),'events':events(pid),'agent_active':AGENT_PROJECTS.get(pid)}
+@app.post('/api/projects')
+async def new(request:Request):
+    body=await request.json();return public_project(create_project(str(body.get('name','新的视频项目'))))
+@app.patch('/api/projects/{pid}')
+async def patch_project(pid,request:Request):
+    ensure_idle(pid);body=await request.json();allowed={'name','script','instructions','roots','narration','music','lut_folder','reference','music_db','sfx_db','notes','caption_size','auto_sfx','style','audio_mode','mix_path'}
+    if set(body)-allowed:raise ValueError('包含不能直接修改的字段')
+    p=get_project(pid)
+    for k,v in body.items():
+        if k in ['music_db','sfx_db'] and not -60<=float(v)<=6:raise ValueError('音量应在 -60 到 +6 dB 之间')
+        if k=='caption_size' and not 18<=int(v)<=100:raise ValueError('字幕字号应在 18 到 100 之间')
+        if k=='roots' and (not isinstance(v,list) or len(v)>20):raise ValueError('最多支持 20 个素材目录')
+        if k=='audio_mode' and v not in ['narration','mixed']:raise ValueError('声音模式无效')
+    q=copy.deepcopy(p);q.update(body)
+    if 'narration' in body and body['narration']!=p.get('narration'):
+        duration=probe(body['narration'])['duration'] if body['narration'] else 0
+        q['voice_duration']=duration;q['audio_ranges']=[[0,duration]] if duration else [];q['captions']=[];q['audio_mode']='narration';q['caption_suppression']=[]
+        for key in ('voice_compilation','source_transcript','narration_draft','voice_takes','listening'):q.pop(key,None)
+    commit_change(p,q,'更新项目设置');return public_project(q)
+@app.post('/api/projects/{pid}/upload')
+async def upload(pid,kind:str,file:UploadFile=File(...)):
+    ensure_idle(pid);p=get_project(pid);filename=Path(file.filename or 'file').name
+    allowed={'script':{'.docx','.txt','.md'},'captions':{'.srt','.vtt'},'narration':AUDIO|VIDEO,'music':AUDIO,'reference':VIDEO,'lut':{'.cube'}}
+    if kind not in allowed or Path(filename).suffix.lower() not in allowed[kind]:raise ValueError('该位置不支持这个文件类型')
+    folder=project_dir(pid)/'uploads';folder.mkdir(exist_ok=True);destination=folder/(uid()+'_'+filename)
+    size=0
+    try:
+        with destination.open('wb') as f:
+            while chunk:=await file.read(1024*1024):
+                size+=len(chunk)
+                if size>1024**3:raise ValueError('上传限 1 GB；大文件请直接填写本地路径')
+                f.write(chunk)
+    except Exception:
+        destination.unlink(missing_ok=True);raise
+    snapshot(p,'导入'+kind)
+    if kind=='script':p['script']=read_script(destination)
+    elif kind=='captions':
+        p['captions']=parse_srt(read_script(destination))
+        if p.get('narration') and not p.get('voice_compilation') and p.get('audio_mode')!='mixed':p['source_transcript']=narration.source_record(p['narration'],p['captions'])
+    elif kind=='lut':p['lut_folder']=str(folder)
+    else:p[kind]=str(destination)
+    if kind=='narration':
+        p['voice_duration']=probe(destination)['duration'];p['audio_ranges']=[[0,p['voice_duration']]];p['audio_mode']='narration';p['captions']=[];p['caption_suppression']=[]
+        for key in ('voice_compilation','source_transcript','narration_draft','voice_takes','listening'):p.pop(key,None)
+    save_project(p);return public_project(p)
+@app.post('/api/import-existing')
+async def import_existing(request:Request):
+    body=await request.json();folder=body.get('folder','')
+    if not (Path(folder)/'timeline.json').is_file():raise ValueError('该目录里没有 timeline.json')
+    # Import is queued because preparing real thumbnails can take a minute.
+    holder=create_project(body.get('name') or '正在导入工程',status='导入中')
+    def work(task):
+        task.update(5,'读取工程、素材和字幕');p=import_edit_project(folder,body.get('name'));original=p['id']
+        # Keep the placeholder ID stable so the UI can follow the same job.
+        olddir=project_dir(original);newdir=project_dir(holder['id'])
+        for a in p['assets']:
+            for key in ['thumbnail']:
+                if a.get(key):a[key]=str(newdir/Path(a[key]).relative_to(olddir))
+            a['frames']=[str(newdir/Path(f).relative_to(olddir)) for f in a.get('frames',[])]
+        for src in olddir.iterdir():shutil.move(str(src),str(newdir/src.name))
+        p['id']=holder['id'];save_project(p)
+        with connect() as c:c.execute('DELETE FROM projects WHERE id=?',(original,))
+        return {'project_id':holder['id']}
+    response=submit(holder['id'],'导入工程',work);response['project_id']=holder['id'];return response
+@app.post('/api/projects/{pid}/jobs')
+async def jobs(pid,request:Request):
+    return start_job(pid,await request.json())
+def start_job(pid,body):
+    runtime.ensure_current()
+    kind=body.get('kind');get_project(pid)
+    if kind=='narration_source_verify':
+        from . import narration_local_review
+        revision=body.get('expected_revision')
+        if type(revision) is not int or revision!=get_project(pid)['revision']:raise ValueError('局部复核需要最新 expected_revision')
+        start=narration.number(body.get('start'),0,10800,'局部复核起点')
+        seconds=narration.number(body.get('seconds'),.2,30,'局部复核时长')
+        return submit(pid,'复查局部原始口播',lambda t:narration_local_review.review(pid,t,start,seconds,revision))
+    if kind=='narration_verify':
+        from . import narration_verification
+        return submit(pid,'复核实际精剪口播',lambda t:narration_verification.verify(pid,t))
+    if kind=='production_prepare':
+        revision=body.get('expected_revision')
+        if isinstance(revision,bool) or not isinstance(revision,int) or revision!=get_project(pid)['revision']:raise ValueError('准备精剪需要最新 expected_revision')
+        return submit(pid,'从当前时间线准备精剪',lambda t:production_build.prepare(pid,t,revision))
+    if kind in ('preview','render'):
+        rebuild=body.get('rebuild_bases',False)
+        if type(rebuild) is not bool:raise ValueError('重做底片选项必须是布尔值')
+        start=float(body.get('start',0)) if kind=='preview' else 0
+        seconds=float(body.get('seconds',15)) if kind=='preview' else None
+        if start<0 or (seconds is not None and not 0<seconds<=600):raise ValueError('预览时间范围无效')
+        return submit(pid,'生成精剪预览' if kind=='preview' else '导出成片',lambda t:render_project(pid,t,start,seconds,rebuild_bases=rebuild))
+    if kind=='narration_compile':
+        revision=body.get('expected_revision')
+        if isinstance(revision,bool) or not isinstance(revision,int) or revision!=get_project(pid)['revision']:raise ValueError('口播精剪需要最新 expected_revision')
+        return submit(pid,'执行口播精剪',lambda t:narration.compile_voice(pid,t,revision))
+    actions={'scan':('扫描素材',lambda t:scan_project(pid,t)),'transcribe':('识别口播',lambda t:transcribe(pid,t)),'understand':('理解素材',lambda t:analyse_assets(pid,t)),'plan':('AI 剪辑方案',lambda t:create_plan(pid,t,True)),'roughcut':('规则试剪',lambda t:create_plan(pid,t,False)),'render':('导出成片',lambda t:render_project(pid,t,rebuild_bases=bool(body.get('rebuild_bases',False)))),'preview':('生成预览',lambda t:render_project(pid,t,float(body.get('start',0)),float(body.get('seconds',15)))),'revise':('AI 修改',lambda t:revise(pid,t,str(body.get('instruction','')))),'concat':('创建 Concat 工程',lambda t:concat_bridge.make_project(pid,t))}
+    actions.update({'reference':('参考风格分析',lambda t:analyse_reference(pid,t)),'motion':('全片运动检测',lambda t:analyse_motion(pid,t,body.get('asset_id')))})
+    actions['reference_scan']=('参考镜头本地扫描',lambda t:scan_reference(pid,t))
+    actions.update({'reference_deep':('逐镜头参考分析',lambda t:review_reference(pid,t,body.get('max_batches',4))),'reference_audio':('参考声音分析',lambda t:analyse_audio(pid,t))})
+    actions.update({'sound_semantics':('本地声音候选',lambda t:analyse_semantics(pid,t,body.get('max_segments',12))),'sound_design':('AI 声音设计',lambda t:generate_design(pid,t))})
+    if kind not in actions:raise ValueError('任务类型无效')
+    title,fn=actions[kind];return submit(pid,title,fn)
+
+@app.get('/api/agent/tools')
+def agent_tools():return {'tools':agent_api.TOOLS,'config':agent_api.connection_config(),'profile':editorial.PROFILE}
+
+@app.get('/api/projects/{pid}/agent-runs')
+def agent_runs(pid):
+    get_project(pid);return agent_runner.listing(pid)
+
+@app.post('/api/projects/{pid}/agent-runs')
+async def agent_start(pid,request:Request):
+    return agent_runner.start(pid,await request.json(),start_job)
+
+@app.post('/api/agent/runs/{rid}/stop')
+def agent_stop(rid):return agent_runner.stop_run(rid)
+
+@app.post('/api/agent/runs/{rid}/resume')
+async def agent_resume(rid,request:Request):return agent_runner.resume(rid,await request.json(),start_job)
+
+@app.get('/api/agent/runs/{rid}/images/{iid}')
+def agent_image(rid,iid):
+    agent_runner.read(rid)
+    if not re.fullmatch('[a-f0-9]{16}',iid):raise ValueError('图片编号无效')
+    p=agent_runner.folder()/(rid+'_'+iid+'.jpg')
+    if not p.is_file():raise ValueError('抽帧不存在')
+    return FileResponse(p)
+
+@app.get('/api/agent/runs/{rid}/audio/{filename}')
+def agent_audio(rid,filename):
+    agent_runner.read(rid)
+    if not re.fullmatch('[a-f0-9]{16}\\.(wav|mp3)',filename):raise ValueError('音频编号无效')
+    p=agent_runner.folder()/(rid+'_'+filename)
+    if not p.is_file():raise ValueError('试听文件不存在')
+    return FileResponse(p,media_type='audio/wav' if filename.endswith('.wav') else 'audio/mpeg')
+
+@app.get('/api/production-recipes')
+def production_recipes():return recipes.listing()
+
+@app.get('/api/projects/{pid}/narration')
+def narration_state(pid):return narration.read({'project_id':pid})
+
+@app.get('/api/projects/{pid}/narration/{kind}')
+def narration_file(pid,kind,build:str=''):
+    p=get_project(pid)
+    if kind=='source':path=p.get('narration')
+    elif kind=='compiled':
+        compiled=p.get('voice_compilation') or {}
+        if build and build!=compiled.get('id'):raise ValueError('口播版本已更新，请刷新播放器')
+        path=narration.audio_path(p) if compiled else None
+    else:raise ValueError('不支持的音频类型')
+    if not path or not Path(path).is_file():raise ValueError('没有可播放的口播')
+    return FileResponse(path)
+
+@app.get('/api/production-recipes/{rid}/files/{fid}')
+def recipe_file(rid,fid):
+    path,entry=recipes.resource(rid,fid)
+    return FileResponse(path,filename=path.name)
+
+@app.post('/api/agent/call')
+async def agent_call(request:Request):
+    body=await request.json()
+    return await run_in_threadpool(agent_api.execute,body.get('name'),body.get('arguments',{}),start_job)
+
+@app.get('/api/projects/{pid}/editorial')
+def editorial_report(pid):return editorial.quality_report(get_project(pid))
+
+@app.post('/api/projects/{pid}/editorial/profile')
+async def editorial_profile(pid,request:Request):
+    body=await request.json();return public_project(editorial.apply_profile(pid,body.get('expected_revision')))
+@app.post('/api/jobs/{jid}/cancel')
+def cancel(jid):return cancel_job(jid)
+@app.post('/api/projects/{pid}/check')
+def check(pid):
+    ensure_idle(pid);p=get_project(pid);report=editorial.quality_report(p);p['issues']=report['issues'];save_project(p);return report
+@app.patch('/api/projects/{pid}/scenes/{sid}')
+async def patch_scene(pid,sid,request:Request):
+    ensure_idle(pid);p=get_project(pid);q=copy.deepcopy(p);s=next((s for s in q['scenes'] if s['id']==sid),None)
+    if not s:raise ValueError('镜头不存在')
+    body=await request.json();allowed={'asset_id','source_in','title','labels','note','locked','exposure','saturation','denoise','stabilize','mosaic'}
+    if set(body)-allowed:raise ValueError('不支持的镜头参数')
+    if s.get('locked') and any(k!='locked' for k in body):raise ValueError('请先解锁镜头')
+    if body.get('mosaic'):
+        m=body['mosaic']
+        if not all(k in m and isinstance(m[k],(int,float)) for k in ['x','y','w','h']):raise ValueError('遮挡范围无效')
+        if not (0<=m['x']<1 and 0<=m['y']<1 and m['w']>0 and m['h']>0 and m['x']+m['w']<=1.001 and m['y']+m['h']<=1.001):raise ValueError('遮挡范围需要位于画面内')
+    s.update(body);errors=[i for i in validate_plan(q) if i['severity']=='error']
+    if errors:raise ValueError(errors[0]['text'])
+    commit_change(p,q,'手动修改镜头');return public_project(q)
+@app.patch('/api/projects/{pid}/assets/{aid}')
+async def patch_asset(pid,aid,request:Request):
+    ensure_idle(pid);p=get_project(pid);a=next((a for a in p['assets'] if a['id']==aid),None)
+    if not a:raise ValueError('素材不存在')
+    body=await request.json()
+    if set(body)-{'description','tags','excluded','lut','log_profile','motion_start'}:raise ValueError('素材参数无效')
+    if body.get('lut') and (not Path(body['lut']).is_file() or Path(body['lut']).suffix.lower()!='.cube'):raise ValueError('请选择存在的 .cube 文件')
+    if 'motion_start' in body:
+        start=float(body['motion_start'])
+        if not math.isfinite(start) or not 0<=start<=a['duration']:raise ValueError('选片起点超出素材范围')
+        if start!=a.get('motion_start',0):body['motion_start_manual']=True
+    snapshot(p,'修改素材标记');a.update(body);save_project(p);return public_project(p)
+
+@app.post('/api/projects/{pid}/reference/apply')
+def apply_reference_style(pid):
+    ensure_idle(pid);return public_project(apply_reference(pid))
+
+@app.get('/api/projects/{pid}/reference/media')
+def reference_media(pid):
+    path=get_project(pid).get('reference','')
+    if not path or not Path(path).is_file():raise HTTPException(404)
+    return FileResponse(path,media_type=mimetypes.guess_type(path)[0] or 'video/mp4')
+
+def analysis_file(pid,path,filename=None):
+    file=Path(path or '').resolve();root=project_dir(pid).resolve()
+    if not file.is_relative_to(root) or not file.is_file():raise HTTPException(404)
+    return FileResponse(file,filename=filename)
+
+@app.get('/api/projects/{pid}/reference/sheet/{index}')
+def reference_sheet(pid,index:int,fp:str=''):
+    profile=current_profile(get_project(pid))
+    if not profile or (fp and fp!=profile['fingerprint']) or not 0<=index<len(profile['sheets']):raise HTTPException(404)
+    return analysis_file(pid,profile['sheets'][index]['path'])
+
+@app.get('/api/projects/{pid}/reference/metrics')
+def reference_metrics(pid):
+    profile=current_profile(get_project(pid))
+    if not profile:raise HTTPException(404)
+    return analysis_file(pid,profile['measured'].get('metrics_path'),'reference_frames.csv')
+
+@app.get('/api/projects/{pid}/reference/review/sheet/{index}')
+def review_sheet(pid,index:int,fp:str=''):
+    p=get_project(pid);review=p.get('reference_review',{})
+    if not valid_review(p) or (fp and fp!=review.get('fingerprint')) or not 0<=index<len(review.get('sheets',[])):raise HTTPException(404)
+    return analysis_file(pid,review['sheets'][index]['path'])
+
+@app.get('/api/projects/{pid}/reference/audio')
+def reference_audio_preview(pid,fp:str=''):
+    result=current_audio(get_project(pid))
+    if not result or result.get('status')!='ready' or (fp and fp!=result.get('fingerprint')):raise HTTPException(404)
+    return analysis_file(pid,result['preview_path'])
+
+@app.get('/api/projects/{pid}/assets/{aid}/analysis.csv')
+def motion_metrics(pid,aid):
+    a=next((a for a in get_project(pid)['assets'] if a['id']==aid),None)
+    result=a.get('motion_analysis') if a else None
+    if not result or fingerprint(a['path'])!=result['fingerprint']:raise HTTPException(404)
+    return analysis_file(pid,result.get('metrics_path'),'motion_frames.csv')
+
+@app.get('/api/projects/{pid}/reference/sound/media')
+def sound_evidence(pid,fp:str=''):
+    result=current_semantics(get_project(pid))
+    if not result or result.get('status')=='no_audio' or (fp and fp!=result['fingerprint']):raise HTTPException(404)
+    return analysis_file(pid,result['preview_path'])
+
+@app.get('/api/sound-effects/{kind}.wav')
+def effect_audition(kind):
+    if kind not in KINDS:raise HTTPException(404)
+    import soundfile as sf,io
+    from fastapi.responses import Response
+    out=io.BytesIO();sf.write(out,synth_effect(kind)*.22,48000,format='WAV',subtype='PCM_16')
+    return Response(out.getvalue(),media_type='audio/wav')
+
+@app.post('/api/projects/{pid}/sound-design/apply')
+def apply_sound(pid):
+    ensure_idle(pid);return apply_design(pid)
+
+@app.post('/api/projects/{pid}/sound-design/disable')
+def disable_sound(pid):
+    ensure_idle(pid);p=get_project(pid);q=copy.deepcopy(p)
+    if p.get('production'):raise ValueError('精剪声音已锁定，请先返回源时间线再修改声音')
+    q.pop('sound_design',None);q['auto_sfx']=False
+    commit_change(p,q,'停用音效设计');return {'ok':True}
+@app.post('/api/projects/{pid}/cut')
+async def cut(pid,request:Request):
+    ensure_idle(pid);p=get_project(pid);body=await request.json();snapshot(p,'删除指定时间段');remove_range(p,float(body['start']),float(body['end']));save_project(p);return public_project(p)
+@app.post('/api/projects/{pid}/restore/{version}')
+def restore(pid,version):
+    ensure_idle(pid)
+    if not re.fullmatch('[a-f0-9]{16}',version):raise ValueError('版本编号无效')
+    p=get_project(pid);file=project_dir(pid)/'versions'/f'{version}.json'
+    if not file.is_file():raise ValueError('找不到这个版本')
+    snapshot(p,'恢复前自动备份');old=json.loads(file.read_text(encoding='utf8'));old['versions']=p['versions'];old['revision']=p['revision'];old['exports']=p['exports'];save_project(old);return public_project(old)
+@app.get('/api/projects/{pid}/assets/{aid}/{kind}')
+def asset_file(pid,aid,kind):
+    p=get_project(pid);a=next((a for a in p['assets'] if a['id']==aid),None)
+    if not a:raise HTTPException(404)
+    path=a.get('thumbnail') if kind=='thumb' else a['path'] if kind=='media' else None
+    if kind=='media' and a.get('kind')=='graphic':path=a.get('thumbnail')
+    if not path or not Path(path).is_file():raise HTTPException(404)
+    return FileResponse(path,media_type=mimetypes.guess_type(path)[0] or 'application/octet-stream')
+@app.get('/api/projects/{pid}/exports/{eid}')
+def exported(pid,eid,download:bool=False):
+    p=get_project(pid);x=next((x for x in p['exports'] if x['id']==eid),None)
+    if not x or not Path(x['path']).is_file():raise HTTPException(404)
+    return FileResponse(x['path'],media_type='video/mp4',filename=x['name'] if download else None)
+@app.get('/api/projects/{pid}/captions.srt')
+def captions_file(pid):
+    p=get_project(pid);dest=project_dir(pid)/'captions.srt';dest.write_text(srt_text(p['captions']),encoding='utf8');return FileResponse(dest,filename='captions.srt')
+@app.get('/api/projects/{pid}/project.json')
+def project_file(pid):
+    p=get_project(pid);dest=project_dir(pid)/'project.json';write_json(dest,p);return FileResponse(dest,filename='project.json')
+@app.post('/api/browse')
+async def browse(request:Request):
+    body=await request.json();path=body.get('path','');mode=body.get('mode','folder')
+    if not path:
+        roots=[f'{chr(x)}:/' for x in range(65,91) if Path(f'{chr(x)}:/').is_dir()];return {'path':'','parent':'','items':[{'name':x,'path':x,'directory':True} for x in roots]}
+    root=Path(path)
+    if not root.is_dir():raise ValueError('该文件夹不可访问，请检查路径或 NAS 连接')
+    items=[]
+    try:
+        for f in sorted(root.iterdir(),key=lambda x:(not x.is_dir(),x.name.lower())):
+            if f.name.startswith('.') or f.name in ['$RECYCLE.BIN','System Volume Information']:continue
+            if f.is_dir() or mode!='folder':items.append({'name':f.name,'path':str(f),'directory':f.is_dir()})
+            if len(items)>=500:break
+    except PermissionError:raise ValueError('没有权限访问这个文件夹')
+    return {'path':str(root),'parent':str(root.parent) if root.parent!=root else '', 'items':items}
+@app.get('/api/provider')
+def provider():return provider_config()
+@app.put('/api/provider')
+async def provider_save(request:Request):
+    body=await request.json();key=body.pop('api_key','');body.pop('has_key',None)
+    allowed={'base_url','model','vision_model','vision','max_tokens','timeout','json_mode','max_assets_per_run','agent_reasoning_effort'}
+    if set(body)-allowed:raise ValueError('未知模型设置')
+    config=provider_config();config.pop('has_key',None);config.update(body)
+    if not re.match(r'^https?://[^\s]+$',config['base_url']):raise ValueError('请输入有效的 API 地址')
+    if not 256<=int(config['max_tokens'])<=64000:raise ValueError('输出预算应在 256 到 64000 之间')
+    if not 10<=float(config['timeout'])<=600:raise ValueError('超时时间应在 10 到 600 秒之间')
+    if not 1<=int(config['max_assets_per_run'])<=500:raise ValueError('单次素材数量应在 1 到 500 之间')
+    if config.get('agent_reasoning_effort','') not in ('','low','high','max'):raise ValueError('Agent 推理强度无效')
+    store_key(key);set_setting('provider',config);return provider_config()
+@app.post('/api/provider/test')
+def provider_test():return test_provider()
+@app.get('/api/concat')
+def concat_status():return concat_bridge.status()
+@app.put('/api/concat')
+async def concat_save(request:Request):
+    body=await request.json();path=body.get('path','')
+    if not Path(path).is_file():raise ValueError('找不到这个 Concat 程序')
+    set_setting('concat_path',path);return {'ok':True}
+@app.post('/api/projects/{pid}/open-concat')
+def open_concat(pid):
+    p=get_project(pid);path=p.get('concat_project')
+    if not path or not Path(path).is_dir():raise ValueError('请先创建 Concat 工程')
+    exe=concat_bridge.binary()
+    if not exe:raise ValueError('请先在设置中选择 Concat 程序')
+    subprocess.Popen([exe,'--project',path],creationflags=0);return {'ok':True}
+@app.get('/')
+def index():return FileResponse(APP/'web/index.html')
+if (APP/'web/assets').exists():app.mount('/assets',StaticFiles(directory=str(APP/'web/assets')),name='assets')

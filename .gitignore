@@ -1,0 +1,57 @@
+# Local projects, provider secrets, media and private verification records
+data/
+validation/
+Agent连接配置.json
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Python and Node environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+web/
+dist/
+build/
+*.egg-info/
+.coverage*
+htmlcov/
+test-results/
+*.log
+
+# Footage, exports, models, LUTs and fonts are user-supplied
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.cube
+*.ttf
+*.ttc
+*.otf
+
+# Local OS/editor state
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

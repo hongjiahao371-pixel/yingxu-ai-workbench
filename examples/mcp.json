@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "yingxu-workbench": {
+      "command": "D:/Apps/yingxu-ai-workbench/.venv/Scripts/python.exe",
+      "args": [
+        "-X",
+        "utf8",
+        "D:/Apps/yingxu-ai-workbench/agent_mcp.py"
+      ],
+      "env": {
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

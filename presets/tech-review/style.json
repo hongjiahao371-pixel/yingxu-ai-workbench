@@ -1,0 +1,31 @@
+{
+  "canvas": [1920, 1080],
+  "supersample": 4,
+  "primary_size": 44,
+  "secondary_size": 40,
+  "line_offset": 64,
+  "padding": 18,
+  "fade_in_seconds": 0.24,
+  "secondary_delay_seconds": 0.12,
+  "fade_out_seconds": 0.18,
+  "safe_margin": 24,
+  "colors": {
+    "light_primary": "#F7F8FC",
+    "light_secondary": "#CBD0D9",
+    "light_accent": "#91AEF5",
+    "dark_primary": "#25313D",
+    "dark_secondary": "#53606D",
+    "dark_accent": "#3366B5"
+  },
+  "latin_fonts": [
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+  ],
+  "cjk_fonts": [
+    "C:/Windows/Fonts/HarmonyOS_Sans_SC_Bold.ttf",
+    "C:/Windows/Fonts/msyhbd.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+  ]
+}

@@ -1,0 +1,102 @@
+"""Re-recognize the compiled waveform; never treat planned captions as heard audio."""
+from __future__ import annotations
+import json,re
+from difflib import SequenceMatcher
+from . import core,media,narration,narration_checks as checks
+
+VERSION='compiled-asr-v1'
+SCOPE='重新解码精剪口播并用本机 large-v3 模型识别；文字差异只是待查线索，不代表漏字、重录或听感已确认。不会自动改字幕、选段或原始识别。试听插入在这份纯口播音轨中为静音，不验证试听内容。'
+
+
+def binding(p):
+    if not p.get('voice_compilation'):raise ValueError('先生成精剪口播，再识别实际生成音轨')
+    path=narration.audio_path(p);compiled=p['voice_compilation']
+    return {'version':VERSION,'model':'faster-whisper/'+media.SPEECH_MODEL,'compiled_id':compiled['id'],
+            'audio_fingerprint':core.fingerprint(path),'captions_signature':narration.digest(p['captions']),
+            'mapping_signature':narration.digest(compiled['mapping']),'script_signature':narration.digest(p.get('script',''))}
+
+
+def destination(p):return core.project_dir(p['id'])/'narration_verification.json'
+
+
+def text_index(captions):
+    text=[];spans=[]
+    for c in captions:
+        # Word timestamps retain useful cut-point localization; use cue times when absent.
+        for row in c.get('words') or [c]:
+            value=checks.normalize(row.get('text',''));text.append(value)
+            spans.extend([{'start':row['start'],'end':row['end']}]*len(value))
+    return ''.join(text),spans
+
+
+def window(spans,start,end):
+    if not spans:return None
+    selected=spans[max(0,start):end] or spans[min(start,len(spans)-1):min(start,len(spans)-1)+1]
+    return {'start':min(x['start'] for x in selected),'end':max(x['end'] for x in selected)}
+
+
+def findings(p,recognized):
+    expected,es=text_index(p['captions']);actual,rs=text_index(recognized);rows=[]
+    for tag,a,b,c,d in SequenceMatcher(None,expected,actual,autojunk=False).get_opcodes():
+        if tag=='equal':continue
+        ew=window(es,a,b);rw=window(rs,c,d);bounds=[x for x in (ew,rw) if x]
+        start=min(x['start'] for x in bounds) if bounds else 0
+        end=max(x['end'] for x in bounds) if bounds else 0
+        rows.append({'kind':'asr_text_difference','operation':tag,'expected_text':expected[a:b],
+                     'recognized_text':actual[c:d],'expected_window':ew,'recognized_window':rw,
+                     'start':start,'end':end,'source_segments':checks.source_segments(p['voice_compilation']['mapping'],start,end),
+                     'explanation':'对照实际音轨、原始字音与文稿；可能是识别差异，不要仅改字幕来消除提示。'})
+    # Immediate repeated strings also catch duplicates inside a single ASR cue.
+    for m in re.finditer(r'(.{4,40}?)\1',actual):
+        bounds=window(rs,m.start(),m.end())
+        rows.append({'kind':'asr_repeat_candidate','text':m.group(1),**bounds,
+                     'source_segments':checks.source_segments(p['voice_compilation']['mapping'],**bounds),
+                     'explanation':'实际音轨识别出现连续相同文字；核对是否重录、识别错误或有意重复。'})
+    return rows
+
+
+def verify(pid,task):
+    p=core.get_project(pid);before=binding(p);dest=destination(p)
+    cached=None;reused=False
+    if dest.is_file():
+        cached=json.loads(dest.read_text('utf8'))
+        if cached.get('binding')==before:return summary(p,cached)|{'cached':True}
+    audio_keys=('version','model','compiled_id','audio_fingerprint')
+    reused=bool(cached and all(cached.get('binding',{}).get(k)==before[k] for k in audio_keys))
+    if reused:
+        task.update(3,'实际音轨未变，复用真实识别重新对照当前字幕与文稿')
+        captions=cached['transcript'];duration=cached['duration'];engine=cached.get('engine',{})
+    else:
+        task.update(3,'重新识别实际精剪口播音轨')
+        captions,info=media.recognize_file(narration.audio_path(p),task);duration=info.duration;engine=dict(media.WHISPER_ENGINE)
+    task.check();rows=findings(p,captions)
+    if binding(core.get_project(pid))!=before:raise ValueError('复核期间音轨或文字依据改变，未保存过期结果')
+    report={'binding':before,'engine':engine,'created':core.now(),'duration':duration,'transcript':captions,'issues':rows,'recognition_reused':reused,
+            'script_coverage':checks.coverage(p.get('script',''),captions),'scope':SCOPE}
+    core.write_json(dest,report);task.update(99,'实际音轨识别完成；差异需逐处核对')
+    return summary(p,report)|{'cached':False,'recognition_reused':reused}
+
+
+def summary(p,report):
+    lines=report['script_coverage'];rows=report['issues']
+    return {'project_id':p['id'],'revision':p['revision'],'available':True,'current':True,'binding':report['binding'],
+            'created':report['created'],'engine':report.get('engine',{}),'duration':report['duration'],'transcript_count':len(report['transcript']),
+            'difference_count':sum(x['kind']=='asr_text_difference' for x in rows),
+            'repeat_candidate_count':sum(x['kind']=='asr_repeat_candidate' for x in rows),
+            'script_lines':len(lines),'script_text_to_check':sum(x['status']=='text_not_matched' for x in lines),
+            'scope':SCOPE}
+
+
+def read(args):
+    p=core.get_project(args['project_id']);base={'project_id':p['id'],'revision':p['revision'],'available':False,'current':False,'scope':SCOPE}
+    try:current=binding(p)
+    except (ValueError,OSError) as e:return base|{'reason':str(e),'total':0,'items':[],'next_offset':None}
+    dest=destination(p)
+    if not dest.is_file():return base|{'reason':'尚未运行 narration_verify 识别实际精剪音轨','total':0,'items':[],'next_offset':None}
+    result=json.loads(dest.read_text('utf8'))
+    if result.get('binding')!=current:return base|{'reason':'精剪音轨或复核依据已改变，重新运行 narration_verify','total':0,'items':[],'next_offset':None}
+    brief=summary(p,result);section=args.get('section','verification')
+    if section=='verification':return brief
+    key={'verification_transcript':'transcript','verification_issues':'issues','verification_script':'script_coverage'}[section]
+    rows=result[key];offset=args.get('offset',0);end=offset+args.get('limit',30)
+    return brief|{'total':len(rows),'items':rows[offset:end],'next_offset':end if end<len(rows) else None}

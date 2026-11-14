@@ -1,0 +1,80 @@
+# 映序 · AI Agent 剪辑工作台
+
+面向 AI Agent 的本地视频剪辑工具。用户提供文稿、口播和素材路径，Agent 通过结构化工具选段、编排镜头、设置调色与图形、处理试听和混音、导出并检查结果。网页用于查看工程、调整要求和接续任务。
+
+当前版本 **0.16.0**，提供 **42 项 MCP 工具**。已在 Windows 实机上完成 450 项测试，以及真实模型长片流程验证。项目是可用的本地源码版本；镜头语义、调色审美与听感仍需要实际复核。
+
+## 能做什么
+
+- 导入 DOCX / TXT 文稿、口播、字幕和本地或 NAS 素材路径。
+- 口播识别、按源片段选取重录、明确插入位置、保留来源与剪点依据。
+- 参考片分析、素材运动分析、实物抽帧对照、镜头编排与局部修改。
+- Log LUT 还原、逐素材调色、增稳、稳定双行标识与代码图形。
+- 试听对齐、配乐及音效编排、试听区间避让、完整导出与文件检查。
+- 工程版本检查、任务恢复、持久工作决定、问题复查和项目交接。
+- 内置模型执行器与外部 stdio MCP 共用工具和校验。
+
+## 环境要求
+
+- Windows 10 / 11；当前密钥存储使用 Windows DPAPI，启动器也按 Windows 实现。
+- Python 3.11+；当前实机验证使用 Python 3.14。
+- `ffmpeg`、`ffprobe` 位于 PATH，精剪功能需要 `libass`、`vidstab` 等组件。
+- 当前精剪渲染和部分集成测试使用 `h264_nvenc`，需支持它的 NVIDIA 显卡、驱动和 FFmpeg。
+- 字体：Arial、微软雅黑；精剪图形还使用系统字体目录中的 `HarmonyOS_Sans_SC_Bold.ttf` 和 `HarmonyOS_Sans_SC_Regular.ttf`。仓库不分发字体。
+- Node.js 22.12+ 和 npm，用于首次构建网页；构建后日常启动不需要 Node 进程。
+
+模型权重、LUT、素材和 BGM 需要自行准备。faster-whisper 模型首次使用可能需要下载。
+
+## 安装与启动
+
+在 PowerShell 中：
+
+```powershell
+git clone https://github.com/hongjiahao371-pixel/yingxu-ai-workbench.git
+cd yingxu-ai-workbench
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+cd frontend
+npm ci
+npm run build
+cd ..
+.\.venv\Scripts\python.exe -X utf8 launch.py
+```
+
+界面地址为 <http://127.0.0.1:8767/>。后续也可以双击 `打开工作台.cmd`。新安装会创建空的本地数据库，不包含已有客户工程。
+
+在“模型与引擎设置”填写自己的 API 服务地址、模型名称和密钥。内置 Agent 支持工具调用兼容的服务，实际验证过智谱 `glm-5.3-flash`；其他服务仍需核对工具调用及图片支持情况。
+
+如需可选的本地声音候选分析：
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 setup_audio_engine.py
+```
+
+该脚本单独下载固定版本的 CLAP 权重并校验 SHA-256。来源见 [声音引擎来源](声音引擎来源.txt)。
+
+## 连接 ZCode 等 AI Agent
+
+把 [MCP 配置示例](examples/mcp.json) 中的两个路径改为实际安装路径，再加入智能体的 MCP 配置。桥接程序会连接本机工作台；未启动时可以启动工作台。
+
+外部 Agent 的模型凭证由它自己的宿主管理；只有使用工作台内置 Agent 时，才会使用工作台配置的模型 API。
+
+建议先让 Agent 列出项目、读取 `project_handoff` 和编辑规则，确认要修改的工程及范围，再执行任务。详细步骤见 [Agent 接入说明](docs/agent-setup.md)。
+
+## 开发与验证
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest tests -q
+```
+
+测试使用隔离的数据目录，包含真实音视频合成、导出及版本约束检查，需要上面列出的媒体环境。它不会替你执行付费模型验收。
+
+前端开发可在 `frontend/` 中运行 `npm run dev`，API 代理到本机 8767 端口；后端需要单独启动。前端发布构建输出在 `web/`，不纳入版本控制。
+
+[工程结构与执行约束](docs/architecture.md) · [项目交接单](docs/project-handoff-v0.16.md)
+
+## 仓库边界
+
+仓库仅包含源码、样式预设、测试、启动文件和通用文档。不包含 `data/`、客户文稿/口播/素材、成片、API 密钥、运行日志、模型权重、字体、LUT 或本机专用连接配置。
+
+Concat 为可选的独立外部工具，工作台通过其接口连接；本仓库未包含 Concat 源码或安装程序。各第三方依赖适用其自身许可证。当前仓库未选择开源许可证。
