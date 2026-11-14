@@ -10,7 +10,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 复制 `examples/mcp.json`，把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 45 个工具。
+3. 重载宿主的 MCP 配置，确认能列出 51 个工具。
 4. 用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -25,6 +25,8 @@
 接续项目可以在网页点击“复制当前交接单”，交给已经连接 MCP 的 Agent。交接单提供有界摘要和分页读取入口；它本身不会开始剪辑、确认用户要求或扩大授权范围。
 
 v0.17 的 `visual_read` / `visual_edit` / `visual_check` 用于产品标识的读取、修改和重复渲染检查。先读取标识，再按最新工程版本提交完整标识数组。网页保存的人工修改会受到保护；Agent 应保留这些决定，只有用户在网页中解除保护后才能继续覆盖。操作与范围见 [画面与标识](visual-editor-v0.17.md)。
+
+v0.18 新增 `graphic_catalog` / `graphic_preview`、`sound_library_search` / `sound_library_audition` / `sound_library_use` 和 `export_scan_read`。图形先查看真实预览，声音先选取并试听；加入素材库不等于已排入时间线。完成导出后可运行 `run_job(kind="export_scan", export_id=...)` 定位异常候选，再按时间查看并登记问题。详见 [组件、声音与导出检查](creative-pipeline-v0.18.md)。
 
 ## 执行限制
 

@@ -26,6 +26,8 @@ def input_paths(p):
             if p.get(key):paths.add(p[key])
         for item in p.get('listening',[]):paths.add(assets[item['asset_id']]['path'])
         for item in (p.get('sound_design') or {}).get('music',{}).get('segments',[]):paths.add(assets[item['asset_id']]['path'])
+        for item in (p.get('sound_design') or {}).get('cues',[]):
+            if item['type']=='asset':paths.add(assets[item['asset_id']]['path'])
     return sorted({str(Path(path).resolve()) for path in paths})
 
 
@@ -120,6 +122,9 @@ def collect_dependencies(m,paths):
     for sample in ('产品','Product'):strong.add(face_for(sample,m['label_style']))
     strong.update(a['lut'] for a in m['assets'].values() if a.get('lut'))
     strong.update(a['path'] for a in m['assets'].values() if a.get('kind')=='graphic')
+    from .graphic_templates import dependencies as graphic_dependencies
+    for a in m['assets'].values():
+        if a.get('kind')=='graphic':strong.update(graphic_dependencies(a['graphic_spec']))
     if any(a.get('kind')=='graphic' for a in m['assets'].values()):
         from .generated_graphics import FONT,REG
         strong.update((FONT,REG))

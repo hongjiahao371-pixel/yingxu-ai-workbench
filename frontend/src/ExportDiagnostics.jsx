@@ -1,0 +1,15 @@
+import React,{useEffect,useState} from 'react';
+const names={flash:'闪帧候选',jump:'画面突变',still:'长静止',dark:'近黑段'};
+export default function ExportDiagnostics({project,entry,busy,api}){
+ const [report,setReport]=useState(null),[job,setJob]=useState(null),[error,setError]=useState(''),[image,setImage]=useState(null),[at,setAt]=useState(0),[working,setWorking]=useState(false);
+ const call=(name,args)=>api('/agent/call',{method:'POST',body:{name,arguments:args}});
+ const read=(offset=0)=>call('export_scan_read',{project_id:project.id,export_id:entry.id,offset,limit:20}).then(setReport);
+ useEffect(()=>{setReport(null);setImage(null);setError('');setJob(null);if(entry)read().catch(e=>setError(e.message))},[project.id,entry?.id]);
+ useEffect(()=>{if(!job?.job_id)return;let alive=true,timer;const poll=async()=>{try{const r=await call('job_status',{job_id:job.job_id});if(!alive)return;if(['done','error','cancelled','interrupted'].includes(r.status)){setJob(null);if(r.status==='done')await read();else setError(r.message)}else{setJob({...job,message:r.message});timer=setTimeout(poll,1500)}}catch(e){if(alive){setError(e.message);setJob(null)}}};timer=setTimeout(poll,800);return()=>{alive=false;clearTimeout(timer)}},[job?.job_id]);
+ const start=async()=>{setWorking(true);setError('');try{setJob(await call('run_job',{project_id:project.id,kind:'export_scan',export_id:entry.id}))}catch(e){setError(e.message)}finally{setWorking(false)}};
+ const inspect=async t=>{setWorking(true);setError('');try{const sec=Math.max(0,Math.min(entry.duration-1/(report?.fps||30),t));const r=await call('inspect_frame',{project_id:project.id,export_id:entry.id,seconds:sec});setAt(sec);setImage(`data:${r.frame.mimeType};base64,${r.frame.data}`)}catch(e){setError(e.message)}finally{setWorking(false)}};
+ return <details><summary>全片异常画面定位</summary><p>逐帧检查低分辨率画面变化，定位闪帧、长静止、近黑和非已知切点的突变。正常静态展示或转场也可能列入候选，需查看前后帧。</p><button className="button" disabled={busy||working||!!job||!entry} onClick={start}>{job?.message||'扫描选中导出'}</button>{job&&<button className="button" onClick={()=>call('cancel_job',{job_id:job.job_id})}>取消检查</button>}
+ {error&&<p role="alert" className="editorial-error">{error}</p>}{report?.available&&<><p>已扫描 {report.frames_scanned} 帧 · {report.total} 处候选{!report.file_current?' · 文件已变化，请重新检查':''}{!report.project_current?' · 对应旧工程版本':''}</p>{report.file_current&&<><div className="sound-results">{report.items.map((r,i)=><article key={i}><b>{names[r.kind]} · {r.start.toFixed(2)}–{r.end.toFixed(2)} 秒</b><p>{r.detail}</p><button className="button" disabled={working} onClick={()=>inspect(r.start)}>查看这一处</button></article>)}</div>{report.next_offset!=null&&<button className="button" onClick={()=>read(report.next_offset)}>下一页候选</button>}</>}</>}
+ {image&&<><div className="editorial-actions"><button className="button" disabled={working} onClick={()=>inspect(at-1/(report?.fps||30))}>前一帧</button><span>{at.toFixed(3)} 秒</span><button className="button" disabled={working} onClick={()=>inspect(at+1/(report?.fps||30))}>后一帧</button></div><img className="delivery-frame" alt={`实际导出 ${at.toFixed(3)} 秒`} src={image}/></>}
+ </details>
+}

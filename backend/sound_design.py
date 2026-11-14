@@ -105,11 +105,24 @@ def validate_cues(cues,p):
         g=c.get('gain_db')
         if not isinstance(g,(int,float)) or isinstance(g,bool) or not math.isfinite(g) or not -24<=g<=-6:raise ValueError('音效增益需在 -24..-6 dB，请手动修正')
         k=c.get('type')
-        if k not in KINDS:raise ValueError('不支持的音效类型：'+str(k)[:30])
+        extra={}
+        if k=='asset':
+            from . import media
+            from pathlib import Path
+            a=next((a for a in p['assets'] if a['id']==c.get('asset_id') and a['kind'] in ('audio','video') and not a.get('excluded')),None)
+            if not a or not Path(a['path']).is_file():raise ValueError('音效必须使用本工程真实声音素材')
+            source_in=c.get('source_in',0);seconds=c.get('seconds')
+            if any(type(v) not in (int,float) or not math.isfinite(v) for v in (source_in,seconds)) or source_in<0 or not .01<=seconds<=10:raise ValueError('素材音效长度须为 0.01–10 秒，入点不能为负')
+            info=media.probe(a['path'])
+            if not info.get('has_audio') or source_in+seconds>info['duration']+.001:raise ValueError('音效选段超出真实音轨')
+            if abs_t+seconds>duration+.001:raise ValueError('音效尾音超出时间线')
+            extra={'asset_id':a['id'],'source_in':source_in,'seconds':seconds}
+        elif k not in KINDS:raise ValueError('不支持的音效类型：'+str(k)[:30])
+        elif any(f in c for f in ('asset_id','source_in','seconds')):raise ValueError('内置音效不使用素材选段字段')
         ev=c.get('evidence_segments') or []
         if not isinstance(ev,list) or any(not isinstance(x,int) or isinstance(x,bool) or x not in seg_ids for x in ev):raise ValueError('证据段落编号不在参考音频分析中')
         starts.append(abs_t)
-        out.append({'scene_id':c['scene_id'],'offset':round(float(off),4),'type':k,'gain_db':round(float(g),2),'reason':_clean(c.get('reason',''),300),'evidence_segments':sorted(set(ev))[:10]})
+        out.append({'scene_id':c['scene_id'],'offset':round(float(off),4),'type':k,'gain_db':round(float(g),2),'reason':_clean(c.get('reason',''),300),'evidence_segments':sorted(set(ev))[:10],**extra})
     ordered=sorted(zip(starts,out),key=lambda pair:pair[0])
     if any(b[0]-a[0]<.15-1e-8 for a,b in zip(ordered,ordered[1:])):raise ValueError('音效间隔过近（需≥0.15秒）')
     return [row for _,row in ordered]
@@ -153,13 +166,23 @@ def add_cues(mix,p,sr=SR):
     count=len(mix);lookup={s['id']:i for i,s in enumerate(p['scenes'])}
     for c in design['cues']:
         i=lookup[c['scene_id']];start=sum(s['frames'] for s in p['scenes'][:i])/p['fps']
-        pos=int((start+c['offset'])*sr);fx=synth_effect(c['type'],sr)*10**(c['gain_db']/20)*gain
+        pos=int((start+c['offset'])*sr)
+        if c['type']=='asset':
+            from . import media
+            a=next(a for a in p['assets'] if a['id']==c['asset_id'])
+            raw=media.run(['ffmpeg','-v','error','-ss',c['source_in'],'-i',a['path'],'-t',c['seconds'],'-vn','-ar',sr,'-ac','2','-f','f32le','-'],timeout=60)
+            fx=np.frombuffer(raw,dtype='<f4').reshape(-1,2).copy()
+            if len(fx)<round(c['seconds']*sr)-2:raise ValueError('素材音效实际解码长度不足')
+            n=min(round(sr*.005),len(fx)//2)
+            if n:fx[:n]*=np.linspace(0,1,n)[:,None];fx[-n:]*=np.linspace(1,0,n)[:,None]
+        else:fx=synth_effect(c['type'],sr)
+        fx=fx*10**(c['gain_db']/20)*gain
         end=min(count,pos+len(fx))
         if pos>=count or end<=pos:continue
         seg=fx[:end-pos]
         if mix.ndim==2:
-            mix[pos:end]+=seg[:,None]
-        else:mix[pos:end]+=seg
+            mix[pos:end]+=seg[:,None] if seg.ndim==1 else seg
+        else:mix[pos:end]+=seg if seg.ndim==1 else seg.mean(axis=1)
     return mix
 
 def apply_design(pid):

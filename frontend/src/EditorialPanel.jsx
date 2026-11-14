@@ -5,6 +5,7 @@ import './editorial.css';
 import RecipeLibrary from './RecipeLibrary';
 import ProductionPanel from './ProductionPanel';
 import NativeToolsPanel from './NativeToolsPanel';
+import CreativeLibrary from './CreativeLibrary';
 
 export default function EditorialPanel({project,busy,api,act,job}){
  const [info,setInfo]=useState(null),[report,setReport]=useState(null),[sid,setSid]=useState(''),[labels,setLabels]=useState([]),[copied,setCopied]=useState(false),[error,setError]=useState('');
@@ -33,6 +34,7 @@ export default function EditorialPanel({project,busy,api,act,job}){
   </div>
   <HandoffPanel project={project} api={api}/>
   <ProductionPanel project={project} busy={busy} api={api} act={act} job={job}/>
+  <CreativeLibrary project={project} busy={busy} api={api} act={act}/>
   <NativeToolsPanel project={project} busy={busy} api={api} act={act}/>
   <RecipeLibrary api={api}/>
   <section className="editorial-card"><div className="editorial-section-head"><div><span className="eyebrow">标识样式</span><h2>两行信息，对齐产品</h2></div><select aria-label="选择标识镜头" value={sid} onChange={e=>setSid(e.target.value)}>{project.scenes.map((s,i)=><option key={s.id} value={s.id}>镜头 {i+1} · {s.subtitle?.slice(0,24)||s.title||'实拍画面'}</option>)}</select></div>

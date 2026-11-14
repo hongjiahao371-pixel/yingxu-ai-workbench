@@ -35,7 +35,7 @@ EDIT_OPERATION=obj({
     'patch':{'type':'object','description':'update_scene/update_asset/set_project 的修改字段。文字标识放 patch.labels 数组内，不是独立操作。完整字段见 project_read(section=editing_rules)。'},
     'scenes':{'type':'array','items':{'type':'object'},'description':'replace_timeline 的完整镜头数组。'},
     'items':{'type':'array','items':{'type':'object'},'description':'set_listening/set_takes 的完整数组。'}},['op'])
-JOB_KINDS=['scan','transcribe','understand','plan','roughcut','render','preview','revise','concat','reference','reference_scan','motion','reference_deep','reference_audio','sound_semantics','sound_design','narration_compile','narration_verify','narration_source_verify','production_prepare']
+JOB_KINDS=['export_scan','scan','transcribe','understand','plan','roughcut','render','preview','revise','concat','reference','reference_scan','motion','reference_deep','reference_audio','sound_semantics','sound_design','narration_compile','narration_verify','narration_source_verify','production_prepare']
 
 def tool(name,description,properties,required=(),read=False):
     return {'name':name,'description':description,'inputSchema':obj(properties,required),
@@ -45,6 +45,12 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('graphic_catalog','读取可复用图形组件、参数和示例：真实产品图对比、分频与独立驱动、报告放大与荧光笔。示例不是产品事实。',{},read=True),
+ tool('graphic_preview','用真实图片/实拍素材编号生成组件的一帧预览，不保存工程；spec 按 graphic_catalog，image={asset_id,seconds}，frame 是组件内帧号。用不同帧复核后 graphic_create 保存。',{**PID,'spec':{'type':'object'},'frame':I},['project_id','spec'],True),
+ tool('sound_library_search','搜索固定 OpenFilm CC0 音乐/音效目录，不联网；支持中英文关键词、种类、时长、能量、BPM 排序。结果是候选，不代表听感判断。',{'query':S,'kind':{'enum':['all','music','sfx']},'min_seconds':N,'max_seconds':N,'energy':{'type':'integer','minimum':1,'maximum':10},'bpm':{'type':'number','minimum':20,'maximum':300},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':50}},read=True),
+ tool('sound_library_audition','只下载指定目录音频并返回真实 WAV 试听，不发送工程内容、无模型费用、不修改工程。没有听觉能力不能声称已听过。',{**PID,'library_id':S,'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':30},'gain_db':{'type':'number','minimum':-60,'maximum':0}},['project_id','library_id'],True),
+ tool('sound_library_use','把指定 CC0 声音复制进本项目，保留来源/许可/SHA256。不会自动改变混音；用 sound_plan 安排音乐或素材音效。dry_run 不下载。',{**REV,'library_id':S,'dry_run':B},['project_id','expected_revision','library_id']),
+ tool('export_scan_read','分页读取 run_job(export_scan,export_id) 产生的实际导出全时长低分辨率逐帧异常候选，绑定文件哈希。闪帧/非已知切点突变/长静止/近黑段不是错误定论；需 inspect_frame 查看前后帧再 review_update 登记。',{**PID,'export_id':S,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id','export_id'],True),
  tool('project_handoff','读取当前项目的紧凑交接单：真实阶段、当前导出、未复查问题、有效/过期工作决定、最新任务要求索引和下一步入口。section=summary/decisions/requirements；decisions可按state过滤并分页。只读，不调用模型、不自动启动任务、不替代听审。历史范围不构成新授权。换Agent或续接时先读本工具，再按read指针取原始依据。',
       {**PID,'section':{'enum':['summary','decisions','requirements']},'state':{'enum':['all','pending','stale','preserved']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':12}},['project_id'],True),
  tool('finishing_retime','口播局部重录修订后恢复旧精剪层。仅支持同一原音、相同take顺序与试听、一个take的句首按整30fps帧缩短；必须已用原生narration_compile生成新音轨且新时间线为空。source_revision指定修订前当前工程的实际精剪版本。按真实旧镜头恢复调色、标识、已校正字幕、配乐与音效，不按旧storyboard草案。跨镜头删点、锁定/隐私遮挡、其他改音或来源变化会拒绝。先dry_run=true检查，再false保存；之后production_prepare重新混音、预览剪点和完整导出。不是听审通过。',
@@ -69,8 +75,8 @@ TOOLS=[
       {**REV,'expected_review_revision':I,'action':{'enum':['report','resolve']},'export_id':S,'issue_id':S,'evidence_id':S,'category':{'enum':['visual','audio','content']},'start':{'type':'number','minimum':0},'end':{'type':'number','minimum':0},'note':S},['project_id','expected_revision','expected_review_revision','action','export_id','note']),
  tool('sound_read','读取当前声音方案、配乐素材、内置音效用途与参考声音证据。summary/ assets/ reference_summary/ reference_segments/ reference_levels 分页；参考分析没有完成时不会编造结果。',
       {**PID,'section':{'enum':['summary','assets','reference_summary','reference_segments','reference_levels']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
- tool('sound_plan','直接保存完整声音方案，不额外调用模型。action 默认 replace；需修改已有声音方案关联的画面时，先 production_release，再 action=suspend,cues=[] 暂存方案并停用（保留全部配乐音效参数），project_edit 改镜头后 action=restore,cues=[] 重新核验并恢复。暂存/恢复不同时传music或summary，也不自动证明新画面与音效匹配。replace 时 cues 每项 scene_id、offset(镜头内秒)、type(click/whoosh/pop/chime/impact/typing)、gain_db(-24..-6)、reason、evidence_segments(无依据时[])。music.mode 为 selected、none、segments；segments 每项 asset_id、start/end(成片秒)、source_in、gain_db(-60..0)、fade_in/fade_out(0..5秒)。分段不重叠、不循环，总music_db与口播避让生效。replace每次替换全部方案；cues=[]清空音效。试听期间非试听轨静音，音效不能与试听相交。精剪先production_release，改完重新production_prepare。',
-      {**REV,'action':{'enum':['replace','suspend','restore']},'cues':{'type':'array','maxItems':64,'items':obj({'scene_id':S,'offset':N,'type':{'enum':list(sound_tools.sd.KINDS)},'gain_db':N,'reason':S,'evidence_segments':{'type':'array','items':I}},['scene_id','offset','type','gain_db'])},'music':obj({'mode':{'enum':['selected','segments','none']},'segments':{'type':'array','maxItems':100,'items':obj({'asset_id':S,'start':N,'end':N,'source_in':N,'gain_db':N,'fade_in':N,'fade_out':N},['asset_id','start','end'])}},['mode']),'summary':S,'dry_run':B},['project_id','expected_revision','cues']),
+ tool('sound_plan','直接保存完整声音方案，不额外调用模型。action 默认 replace；需修改已有声音方案关联的画面时，先 production_release，再 action=suspend,cues=[] 暂存方案并停用（保留全部配乐音效参数），project_edit 改镜头后 action=restore,cues=[] 重新核验并恢复。暂存/恢复不同时传music或summary，也不自动证明新画面与音效匹配。replace 时 cues 每项 scene_id、offset(镜头内秒)、type(click/whoosh/pop/chime/impact/typing/asset)、gain_db(-24..-6)、reason、evidence_segments(无依据时[])。type=asset 另传本项目 asset_id、source_in、seconds(0.01–10)，支持真实素材音效。music.mode 为 selected、none、segments；segments 每项 asset_id、start/end(成片秒)、source_in、gain_db(-60..0)、fade_in/fade_out(0..5秒)。分段不重叠、不循环，总music_db与口播避让生效。replace每次替换全部方案；cues=[]清空音效。试听期间非试听轨静音，音效不能与试听相交。精剪先production_release，改完重新production_prepare。',
+      {**REV,'action':{'enum':['replace','suspend','restore']},'cues':{'type':'array','maxItems':64,'items':obj({'scene_id':S,'offset':N,'type':{'enum':list(sound_tools.sd.KINDS)+['asset']},'asset_id':S,'source_in':N,'seconds':N,'gain_db':N,'reason':S,'evidence_segments':{'type':'array','items':I}},['scene_id','offset','type','gain_db'])},'music':obj({'mode':{'enum':['selected','segments','none']},'segments':{'type':'array','maxItems':100,'items':obj({'asset_id':S,'start':N,'end':N,'source_in':N,'gain_db':N,'fade_in':N,'fade_out':N},['asset_id','start','end'])}},['mode']),'summary':S,'dry_run':B},['project_id','expected_revision','cues']),
  tool('sound_audition','提取真实 WAV 片段供回听，并返回 RMS/峰值 dBFS，不做响度归一化。source=asset/export/reference/effect；分别传 asset_id/export_id/effect。最长30秒，gain_db默认0。内置音效返回完整一次。无音频感知能力不能声称听过；分段BGM最终效果需回听导出混音。',
       {**PID,'source':{'enum':['asset','export','reference','effect']},'asset_id':S,'export_id':S,'effect':{'enum':list(sound_tools.sd.KINDS)},'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':30},'gain_db':{'type':'number','minimum':-60,'maximum':6}},['project_id','source'],True),
  tool('visual_read','读取一个实拍镜头当前生效的产品标识、原尺寸边界、动画和用户修改保护。源时间线与精剪计划共用；不返回未调色缩略图冒充成片。',
@@ -79,7 +85,7 @@ TOOLS=[
       {**REV,'scene_id':S,'labels':{'type':'array','maxItems':8,'items':VISUAL_LABEL},'dry_run':B},['project_id','expected_revision','scene_id','labels']),
  tool('visual_check','按一个镜头的实际字体和标识参数做原尺寸重复渲染、静止期像素稳定性、边界及标识重叠检查；返回具体抽样帧。不是全片逐帧观看或实拍防抖检查。',
       {**PID,'scene_id':S},['project_id','scene_id'],True),
- tool('graphic_create','创建可编辑示意动画素材，不执行任意代码。spec: template=comparison 或 signal_flow，frames=30–1800，theme=dark/light，heading/note 可选，columns=2–4 列，每列 title/accent；comparison 用 rows:[{label,value}]，各列等行数；signal_flow 用 nodes:[文字]。返回 asset_id 后用 storyboard_assign 或 project_edit 编排，production_prepare 后导出。修改 spec 再创建新素材版本，不覆盖旧素材。',
+ tool('graphic_create','创建可编辑示意动画素材，不执行任意代码。先 graphic_catalog 查看新版组件；新版 product_compare/signal_split/report_focus 先 graphic_preview。旧版 spec: template=comparison 或 signal_flow，frames=30–1800，theme=dark/light，heading/note 可选，columns=2–4 列，每列 title/accent；comparison 用 rows:[{label,value}]，各列等行数；signal_flow 用 nodes:[文字]。返回 asset_id 后用 storyboard_assign 或 project_edit 编排，production_prepare 后导出。修改 spec 再创建新素材版本，不覆盖旧素材。',
       {**REV,'name':S,'spec':{'type':'object'},'dry_run':B},['project_id','expected_revision','name','spec']),
  tool('production_preflight','检查当前工作台时间线能否直接准备精剪。无需外部制作脚本；先完成口播编译/镜头编排、配置 LUT 与声音，再 run_job(kind=production_prepare,expected_revision=最新版本)。只读检查不发起模型请求。',PID,['project_id'],True),
  tool('production_release','把由工作台准备的精剪返回源时间线编辑，保留调色修改、已有导出和恢复版本。用于更换口播选段、编排或重新混音；后续必须重新 production_prepare。旧导入项目不支持此入口。', {**REV,'dry_run':B},['project_id','expected_revision']),
@@ -119,7 +125,7 @@ TOOLS=[
       {**REV,'scope':{'enum':['labels','color','audio','full']},'operations':{'type':'array','minItems':1,'maxItems':200,'items':EDIT_OPERATION},'dry_run':B},['project_id','expected_revision','scope','operations']),
  tool('quality_check','检查工程结构、口播选段和试听规则；结果明确区分阻止导出的错误与待目视/耳听项目。',PID,['project_id'],True),
  tool('run_job','提交本地任务，返回 job_id 后用 job_status 轮询。plan/understand/revise/reference_deep/sound_design 等使用已配置服务商 API，可能计费；render/preview 不调用语言模型。',
-      {**PID,'kind':{'enum':JOB_KINDS},'rebuild_bases':B,'expected_revision':I,'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':600},'instruction':S,'asset_id':S,'max_batches':{'type':'integer','minimum':1,'maximum':16}},['project_id','kind']),
+      {**PID,'kind':{'enum':JOB_KINDS},'export_id':S,'rebuild_bases':B,'expected_revision':I,'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':600},'instruction':S,'asset_id':S,'max_batches':{'type':'integer','minimum':1,'maximum':16}},['project_id','kind']),
  tool('job_status','读取异步任务状态、进度、结果或错误，不重新执行。',{'job_id':S},['job_id'],True),
  tool('cancel_job','取消指定运行任务。已完成步骤和原素材保留。',{'job_id':S},['job_id']),
  tool('project_restore','恢复已有工程版本，先备份当前状态；必须使用最新 revision。',{**REV,'version_id':S},['project_id','expected_revision','version_id']),
@@ -313,6 +319,18 @@ def execute(name,args,job_runner):
     if name=='delivery_check':return delivery.check(args)
     if name=='review_update':return delivery.review_update(args)
     if name=='sound_read':return sound_tools.read(args)
+    if name in ('sound_library_search','sound_library_audition','sound_library_use'):
+        from . import media_library
+        return {'sound_library_search':media_library.search,'sound_library_audition':media_library.audition,'sound_library_use':media_library.use}[name](args)
+    if name=='graphic_catalog':
+        from .graphic_templates import catalog
+        return catalog()
+    if name=='graphic_preview':
+        from .graphic_templates import preview
+        return preview(args)
+    if name=='export_scan_read':
+        from .export_scan import read
+        return read(args)
     if name=='sound_plan':return sound_tools.save_plan(args)
     if name=='sound_audition':return sound_tools.audition(args)
     if name=='graphic_create':return generated_graphics.create(args)

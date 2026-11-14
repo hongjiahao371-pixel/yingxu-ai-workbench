@@ -16,6 +16,9 @@ def text(v,n=40):
     return v
 
 def validate(spec):
+    if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus'):
+        from .graphic_templates import validate as component_validate
+        return component_validate(spec)
     if not isinstance(spec,dict) or set(spec)-{'template','heading','theme','frames','columns','note'}:raise ValueError('示意画面字段无效')
     if spec.get('template') not in ('comparison','signal_flow'):raise ValueError('请选择 comparison 或 signal_flow 模板')
     if spec.get('theme','dark') not in ('dark','light'):raise ValueError('示意画面配色无效')
@@ -57,6 +60,11 @@ def typography(words,size,max_width,bold=True):
     f=font(size,bold);bounds=f.getbbox(words);return f,bounds
 
 class Renderer:
+    def __new__(cls,spec):
+        if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus'):
+            from .graphic_templates import Renderer as ComponentRenderer
+            return ComponentRenderer(spec)
+        return super().__new__(cls)
     def __init__(self,spec):
         self.spec=validate(spec);dark=spec.get('theme','dark')=='dark'
         self.bg=(18,25,35) if dark else (242,245,249)
@@ -105,6 +113,9 @@ class Renderer:
         return np.asarray(im)
 
 def create(args):
+    if isinstance(args.get('spec'),dict) and args['spec'].get('template') in ('product_compare','signal_split','report_focus'):
+        from .graphic_templates import create as component_create
+        return component_create(args)
     spec=copy.deepcopy(validate(args['spec']));name=text(args['name'],80)
     renderer=Renderer(spec)  # validate actual glyph fit before writing anything
     with core.TASK_LOCK,core.LOCK:

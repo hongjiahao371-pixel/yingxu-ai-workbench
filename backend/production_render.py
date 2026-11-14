@@ -26,6 +26,7 @@ def base_key(m,s):
     data={'engine':pr.ENGINE,'source':d,'asset':a,'source_in':s['source_in'],'frames':s['end_frame']-s['start_frame'],'crop':s.get('crop'),'lut':next(x for x in m['dependencies'] if x['path']==str(Path(lut).resolve())) if lut else None}
     if 'fit' in s:data['fit']=s['fit']
     if a.get('kind')=='image':data['still_compositor']=1
+    data['renderer_build']=runtime.BUILD_ID
     return pr.digest(data)
 
 def verify_clip(path,n):
@@ -161,6 +162,9 @@ def render(pid,task,start=0,seconds=None,rebuild_bases=False):
     cache=core.project_dir(pid)/'production_cache'
     if rebuild_bases:cache=folder/'fresh_bases'
     bases=sources(m);selected=[s for s in m['scenes'] if s['start_frame']<hi and s['end_frame']>lo];clips=[];records=[]
+    from . import render_resume
+    chunks=folder/'fresh_chunks' if rebuild_bases else core.project_dir(pid)/'composition_cache'
+    base_hashes={}
     for i,s in enumerate(selected):
         task.check();task.update(2+80*i/len(selected),f'精剪镜头 {i+1}/{len(selected)}：调色、增稳与标识')
         b=bases[s.get('base_group',s['index'])];base,origin=make_base(m,b,cache,task)
@@ -171,9 +175,13 @@ def render(pid,task,start=0,seconds=None,rebuild_bases=False):
                 for fi in range(a0,a1):yield graphics.frame(s,layout,cap,fi,len(m['scenes']))
             finally:cap.release()
         from .production_privacy import binding
-        pipe_frames(out,frames(),a1-a0,task);clips.append((out,a1-a0));records.append({'scene':s['index'],'base_origin':origin,'base_key':base_key(m,b),'frames':a1-a0,'redactions':len((s.get('redactions') or {}).get('regions',[])),'privacy_binding':binding(m,s)})
+        if str(base) not in base_hashes:base_hashes[str(base)]=pr.sha(base)
+        identity=render_resume.key(m,s,a0,a1,base_hashes[str(base)])
+        out,reused=render_resume.chunk(chunks,identity,a1-a0,lambda dest:pipe_frames(dest,frames(),a1-a0,task),verify_clip,task)
+        clips.append((out,a1-a0));records.append({'scene':s['index'],'composition_reused':reused,'composition_key':identity,'base_origin':origin,'base_key':base_key(m,b),'frames':a1-a0,'redactions':len((s.get('redactions') or {}).get('regions',[])),'privacy_binding':binding(m,s)})
     task.update(85,'复制已确认声音并合成成片')
-    listing=folder/'concat.txt';listing.write_text('\n'.join(f"file '{c.name}'\nduration {n/30:.9f}" for c,n in clips),'utf8')
+    def concat_path(path):return path.resolve().as_posix().replace("'", "'\\''")
+    listing=folder/'concat.txt';listing.write_text('\n'.join(f"file '{concat_path(c)}'\nduration {n/30:.9f}" for c,n in clips),'utf8')
     name=f'{re.sub(r"[^\w\u4e00-\u9fff-]","_",p["name"])[:50]}_r{p["revision"]}_{"预览" if seconds is not None else "成片"}.mp4';out=folder/name
     # Arbitrary previews require sample-accurate trimming; full exports copy AAC.
     audio=['-i',m['audio']] if lo==0 and hi==total else ['-ss',str(lo/30),'-i',m['audio']]
@@ -192,5 +200,5 @@ def render(pid,task,start=0,seconds=None,rebuild_bases=False):
     report={'engine':pr.ENGINE,'renderer_build':runtime.BUILD_ID,'rendered_from_revision':p['revision'],'plan_digest':p['production']['plan_digest'],'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'records':records,'limits':'自动技术检查与真实抽帧；不代表完整耳听或审美验收','sha256':pr.sha(out)}
     core.write_json(folder/'production.json',m);core.write_json(folder/'quality.json',report)
     entry={'id':eid,'path':str(out),'name':name,'created':core.now(),'revision':p['revision'],'kind':'片段预览' if seconds is not None else '完整成片','start':lo/30,'duration':(hi-lo)/30,'engine':pr.ENGINE,'quality':str(folder/'quality.json'),'sha256':report['sha256'],
-        'checks':{'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'base_sources':dict(Counter(r['base_origin'] for r in records))}}
+        'checks':{'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'composition_reused':sum(r['composition_reused'] for r in records),'composition_total':len(records),'base_sources':dict(Counter(r['base_origin'] for r in records))}}
     latest['exports'].append(entry);latest['status']='精剪预览已生成' if seconds is not None else '精剪成片已导出';core.save_project(latest);return entry

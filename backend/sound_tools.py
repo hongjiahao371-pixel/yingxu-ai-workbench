@@ -63,7 +63,7 @@ def save_plan(args):
         for c in cues:
             i=next(i for i,s in enumerate(p['scenes']) if s['id']==c['scene_id'])
             start=sum(s['frames'] for s in p['scenes'][:i])/p['fps']+c['offset']
-            end=start+len(sd.synth_effect(c['type']))/sd.SR
+            end=start+(c['seconds'] if c['type']=='asset' else len(sd.synth_effect(c['type']))/sd.SR)
             if any(start<x['end'] and end>x['start'] for x in p.get('listening',[])):raise ValueError('音效或尾音与试听对比重叠，请移到试听外')
         music=copy.deepcopy(args.get('music',{'mode':'selected'}));mode=music.get('mode')
         if set(music)-{'mode','segments'} or mode not in ('selected','segments','none'):raise ValueError('配乐模式无效')
@@ -71,6 +71,9 @@ def save_plan(args):
         rows,bindings=music_segments(p,music.get('segments',[])) if mode=='segments' else ([],{})
         if mode=='segments' and not rows:raise ValueError('分段模式需要至少一个配乐片段')
         q=copy.deepcopy(p)
+        for c in cues:
+            if c['type']=='asset':
+                a=next(a for a in p['assets'] if a['id']==c['asset_id']);bindings[a['id']]=core.fingerprint(a['path'])
         depends_ref=any(c['evidence_segments'] for c in cues)
         d={'origin':'agent_explicit','summary':sd._clean(args.get('summary','Agent 编排的声音方案')),
            'cues':cues,'music':{'mode':mode,'segments':rows},'music_bindings':bindings,
@@ -120,6 +123,7 @@ def audition(args):
     else:
         if source=='asset':item=next((a for a in p['assets'] if a['id']==args.get('asset_id')),None)
         elif source=='export':item=next((a for a in p['exports'] if a['id']==args.get('export_id')),None)
+        elif source=='library':item={'path':args['library_path'],'id':args['library_identity']['id']}
         else:item={'path':p.get('reference',''),'id':'reference'}
         if not item or not Path(item['path']).is_file():raise ValueError('音频来源不可访问')
         observed_stamp=production.stamp(item['path']) if source=='export' else None

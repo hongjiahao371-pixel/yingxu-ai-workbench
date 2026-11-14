@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import './delivery.css';
+import ExportDiagnostics from './ExportDiagnostics';
 
 const stages={editing:'剪辑中',ready_to_render:'可以导出',exported:'当前版本已导出',technically_checked:'文件检查通过',copied:'已复制到成片目录'};
 export default function DeliveryPanel({project,busy,api}){
@@ -25,6 +26,7 @@ export default function DeliveryPanel({project,busy,api}){
   {entries.length>0?<>
    <div className="delivery-fields"><label>检查哪个导出<select aria-label="检查哪个导出" value={eid} onChange={e=>setEid(e.target.value)}>{entries.slice().reverse().map(e=><option key={e.id} value={e.id}>{e.name} · r{e.revision}{e.revision!==project.revision?'（旧版本）':''}</option>)}</select></label><button className="button primary" disabled={disabled||!entry} onClick={()=>act(async()=>setCheck(await call('delivery_check',{export_id:eid})))}>{working?'正在处理…':'核对当前成片文件'}</button></div>
    {result&&<div className="delivery-result"><strong>{result.can_copy?'版本与文件检查通过':'还有需要处理的项目'}</strong>{result.blockers?.length>0&&<ul>{result.blockers.map(s=><li key={s}>{s}</li>)}</ul>}<p>已提取 {result.extracted_frames||0} 个画面、{result.extracted_audio_spans||0} 段声音。提取记录不能代替实际观看和回听。</p></div>}
+   <ExportDiagnostics project={project} entry={entry} busy={disabled} api={api}/>
    <details><summary>检查画面、声音并跟进问题（{workflow?.open_issues.length||0} 项待复查）</summary>
     <div className="delivery-fields"><label>导出内位置 / 秒<input aria-label="复查位置秒" type="number" min="0" step=".1" max={Math.max(0,(entry?.duration||1)-.05)} value={time} onChange={e=>{setTime(e.target.value);setSample(null)}}/></label><label>声音片段长度 / 秒<input type="number" min=".1" max="30" step=".1" value={seconds} onChange={e=>{setSeconds(e.target.value);setSample(null)}}/></label></div>
     <div className="editorial-actions"><button className="button" disabled={disabled||!entry} onClick={()=>inspect('frame')}>查看这一帧</button><button className="button" disabled={disabled||!entry} onClick={()=>inspect('audio')}>提取声音回听</button><a className="button" target="_blank" rel="noreferrer" href={`/api/projects/${project.id}/exports/${eid}`}>打开完整视频</a></div>

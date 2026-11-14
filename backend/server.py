@@ -136,6 +136,10 @@ async def jobs(pid,request:Request):
 def start_job(pid,body):
     runtime.ensure_current()
     kind=body.get('kind');get_project(pid)
+    if kind=='export_scan':
+        from . import export_scan,delivery
+        delivery.entry(get_project(pid),body.get('export_id'))
+        return submit(pid,'全片异常画面检查',lambda t:export_scan.scan(pid,body['export_id'],t))
     if kind=='narration_source_verify':
         from . import narration_local_review
         revision=body.get('expected_revision')

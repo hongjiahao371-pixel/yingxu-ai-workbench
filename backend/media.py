@@ -72,7 +72,7 @@ def scan_project(pid,task):
         if not folder.is_dir():raise ValueError(f'素材文件夹不可访问：{root}')
         for f in folder.rglob('*'):
             if f.is_file() and f.suffix.lower() in VIDEO|IMAGE|AUDIO:files.append(f)
-    files=sorted(set(files));assets=[a for a in p['assets'] if a.get('generated_by')=='workbench' and a.get('kind')=='graphic'];failures=[]
+    files=sorted(set(files));assets=[a for a in p['assets'] if (a.get('generated_by')=='workbench' and a.get('kind')=='graphic') or a.get('generated_by')=='library'];failures=[]
     if not files and not assets:raise ValueError('所选文件夹里没有找到可用的视频、图片或音频')
     for i,path in enumerate(files):
         task.update(i/len(files)*95,f'扫描素材 {i+1}/{len(files)} · {path.name}')
