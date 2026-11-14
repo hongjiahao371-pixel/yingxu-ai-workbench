@@ -43,9 +43,14 @@ def init():
         c.execute('CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,job_id TEXT,time TEXT,message TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)')
         c.execute("UPDATE jobs SET status='interrupted',message='程序已重启，可重新运行任务',updated=? WHERE status IN ('running','queued')",(now(),))
-def save_project(p):
+def save_project(p,allow_visual=False):
     p['updated']=now()
-    with LOCK,connect() as c:c.execute('INSERT OR REPLACE INTO projects VALUES(?,?,?,?)',(p['id'],p['name'],p['updated'],dump(p)))
+    with LOCK,connect() as c:
+        old=c.execute('SELECT data FROM projects WHERE id=?',(p['id'],)).fetchone()
+        if old and not allow_visual:
+            from .visual_editor import guard
+            guard(json.loads(old['data']),p)
+        c.execute('INSERT OR REPLACE INTO projects VALUES(?,?,?,?)',(p['id'],p['name'],p['updated'],dump(p)))
     return p
 def get_project(pid):
     with connect() as c:r=c.execute('SELECT data FROM projects WHERE id=?',(pid,)).fetchone()
@@ -67,13 +72,16 @@ def snapshot(p,reason):
     p['revision']=p.get('revision',0)+1
     return version
 
-def commit_change(before,after,reason):
+def commit_change(before,after,reason,allow_visual=False):
     with LOCK:
         current=get_project(before['id'])
         if current.get('revision',0)!=before.get('revision',0):raise ValueError('工程已被其他操作更新，请刷新后重试')
+        if not allow_visual:
+            from .visual_editor import guard
+            guard(current,after)
         snapshot(before,reason)
         after['versions']=before['versions'];after['revision']=before['revision']
-        return save_project(after)
+        return save_project(after,allow_visual=allow_visual)
 def setting(key,default=None):
     with connect() as c:r=c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
     return json.loads(r['value']) if r else default

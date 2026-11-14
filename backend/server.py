@@ -20,6 +20,35 @@ from . import editorial,agent_api,recipes,narration,agent_runner,production_buil
 from starlette.concurrency import run_in_threadpool
 
 init();agent_runner.recover();app=FastAPI(title='映序 · AI 剪辑工作台',version=runtime.VERSION)
+
+@app.post('/api/projects/{pid}/visual/{action}')
+async def visual_action(pid,action,request:Request):
+    from . import visual_editor as visual
+    runtime.ensure_current()
+    body=await request.json()
+    if not isinstance(body,dict):raise ValueError('画面编辑参数无效')
+    if set(body)-{'scene_id','expected_revision','labels','frame'}:raise ValueError('画面编辑包含未知参数')
+    if not isinstance(body.get('scene_id'),str):raise ValueError('请选择镜头')
+    visual.revision(get_project(pid),body.get('expected_revision'))
+    args={**body,'project_id':pid}
+    if action=='layout':return await run_in_threadpool(visual.read,args,True)
+    if action=='save':
+        if 'labels' not in body:raise ValueError('缺少标识列表')
+        return await run_in_threadpool(visual.edit,args,True)
+    if action=='unlock':return visual.unlock(pid,body['scene_id'],body['expected_revision'])
+    if action=='check':return await run_in_threadpool(visual.check,args)
+    if action=='frame':
+        scene=visual.scene_of(get_project(pid),body['scene_id'])
+        pr_frame=body.get('frame',0)
+        from .production import integer
+        integer(pr_frame,0,scene['frames']-1,'画面帧号')
+        return submit(pid,'准备标识编辑画面',lambda t:visual.frame_job(pid,body['scene_id'],body['expected_revision'],pr_frame,t))
+    raise HTTPException(404)
+
+@app.get('/api/projects/{pid}/visual/frames/{key}')
+def visual_frame_file(pid,key):
+    if not re.fullmatch(r'[a-f0-9]{16}',key):raise HTTPException(404)
+    return analysis_file(pid,project_dir(pid)/'visual_frames'/(key+'.png'))
 @app.middleware('http')
 async def local_only(request:Request,call_next):
     host=request.url.hostname
@@ -318,7 +347,7 @@ def restore(pid,version):
     if not re.fullmatch('[a-f0-9]{16}',version):raise ValueError('版本编号无效')
     p=get_project(pid);file=project_dir(pid)/'versions'/f'{version}.json'
     if not file.is_file():raise ValueError('找不到这个版本')
-    snapshot(p,'恢复前自动备份');old=json.loads(file.read_text(encoding='utf8'));old['versions']=p['versions'];old['revision']=p['revision'];old['exports']=p['exports'];save_project(old);return public_project(old)
+    snapshot(p,'恢复前自动备份');old=json.loads(file.read_text(encoding='utf8'));old['versions']=p['versions'];old['revision']=p['revision'];old['exports']=p['exports'];save_project(old,allow_visual=True);return public_project(old)
 @app.get('/api/projects/{pid}/assets/{aid}/{kind}')
 def asset_file(pid,aid,kind):
     p=get_project(pid);a=next((a for a in p['assets'] if a['id']==aid),None)

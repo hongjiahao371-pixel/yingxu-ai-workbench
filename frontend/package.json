@@ -1,11 +1,12 @@
 {
   "name": "aicut-workbench",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test src/visual-labels.test.js"
   },
   "dependencies": {
     "react": "^19.2.0",

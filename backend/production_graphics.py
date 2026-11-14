@@ -66,7 +66,8 @@ def prepare(s,captions,suppression=(),label_style=None,caption_size=42):
   labels=s['editorial_labels']
   if not labels and s.get('editorial_title'):labels=[{'primary':s['editorial_title'],'x':.5,'y':.10,'max_width':.85}]
   for l in labels:
-   glyph=make_label(l['primary'],l.get('secondary',''),l['x']*1920,l['y']*1080,style=label_style,on_light=l.get('on_light',False),emphasis=l.get('emphasis',True),max_width=1920*l.get('max_width',.46))
+   from .editorial import layers_for_label
+   glyph=layers_for_label({'width':1920,'height':1080},l,label_style)
    typed.append((l.get('start',0),l.get('end',n),glyph))
  return layers,caps,typed,label_style
 def frame(s,layout,cap,fi,total_scenes):

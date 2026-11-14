@@ -272,6 +272,8 @@ def edit(args):
             else:raise ValueError('不支持的制作修改')
             changes.append({'kind':op['kind'],'id':op['id']})
         validate(m,q)
+        from .visual_editor import guard
+        guard(p,q)
         if args.get('dry_run'):return {'dry_run':True,'can_apply':True,'changes':changes,'revision':p['revision']}
         q['production']['plan_digest']=digest(m);q['production']['project_basis']=basis(q)
         if q['production'].get('origin')=='workbench':

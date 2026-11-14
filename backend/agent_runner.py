@@ -10,6 +10,7 @@ from .model_stream import ModelResponseError,receive_sse
 RUN_LOCK=threading.RLock()
 ACTIVE={}
 READ={'project_handoff','progress_read','project_read','narration_read','quality_check','production_recipe_list','production_recipe_read','production_recipe_verify','inspect_frame','narration_audition','storyboard_read','production_read','production_preflight','sound_read','sound_audition','workflow_read','delivery_check','agent_history_read','reference_read','listening_align'}
+READ.update({'visual_read','visual_check'})
 LOCAL_JOBS={'scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'preview','render','production_prepare'}
 TERMINAL={'review','budget','stopped','error','interrupted'}
@@ -148,6 +149,7 @@ def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
+    if scope in ('full','labels'):names.add('visual_edit')
     if scope in ('full','audio'):names.update({'sound_plan','production_release'})
     if scope!='inspect':names.add('review_update')
     rows=[]
@@ -221,7 +223,7 @@ def execute_step(r,call,job_runner,stop):
         r['child_job']=None;r['observed_revision']=core.get_project(r['project_id'])['revision'];save(r)
         if current['status']!='done':raise ValueError(current.get('message') or '本地任务未完成')
         return {'status':'done','job_id':result['job_id'],'result':current['result'],'revision':r['observed_revision']}
-    if name in ('project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','production_edit','sound_plan','captions_refine') and not args.get('dry_run'):
+    if name in ('project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','production_edit','sound_plan','captions_refine','visual_edit') and not args.get('dry_run'):
         checked=agent_api.execute(name,dict(args,dry_run=True),job_runner)
         if name not in ('storyboard_assign','storyboard_retime') and checked.get('can_apply') is False:raise ValueError(core.dump(checked.get('issues') or '本次操作尚不能应用，请查看干运行结果'))
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')

@@ -13,6 +13,7 @@
 | `backend/narration*.py` | 口播草案、来源选段、剪点检查、编译和复核 |
 | `backend/storyboard*.py` | 镜头候选、编排、局部查询与调序 |
 | `backend/production*.py` | 原生制作计划、图形、调色、增稳和渲染 |
+| `backend/visual_editor.py` / `frontend/src/VisualEditor.jsx` | 实际底片排版、固定字形预览、人工标识保护与重复渲染检查 |
 | `backend/sound*.py` / `listening_alignment.py` | 配乐、音效、试听与对齐 |
 | `backend/delivery.py` / `project_handoff.py` | 导出检查、问题复查、复制与只读交接 |
 | `agent_mcp.py` | stdio MCP 桥接，复用正在运行的本地服务 |
@@ -24,6 +25,8 @@
 Agent 不是自由执行任意脚本的渲染器。它使用带 schema 的结构化工具；工程修改带版本号，来源选段带指纹和编号，长任务有持久状态、完整回执和取消/恢复路径。导出检查按实际文件记录，不能用模型的一句“完成”替代。
 
 制作流程中，图形层、混音、试听、字幕和镜头都有各自的关联检查。局部改动应通过相应接口使缓存或旧依据失效，不要直接改数据库或 JSON 后声称检查仍有效。
+
+从 v0.17 开始，人工保存的标识受到工程持久层保护。Agent 修改、旧版整工程保存及精剪计划编辑都必须保留这些决定；过期版本不能覆盖新版本。详见 [画面与标识](visual-editor-v0.17.md)。
 
 ## 开发注意
 

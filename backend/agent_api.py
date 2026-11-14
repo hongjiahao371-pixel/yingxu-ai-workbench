@@ -9,6 +9,12 @@ def obj(properties,required=()):
     return {'type':'object','properties':properties,'required':list(required),'additionalProperties':False}
 S={'type':'string'};N={'type':'number'};I={'type':'integer','minimum':0};B={'type':'boolean'}
 PID={'project_id':S};REV={**PID,'expected_revision':I}
+VISUAL_LABEL=obj({'primary':{'type':'string','minLength':1,'maxLength':80},'secondary':{'type':'string','maxLength':100},
+    'x':{'type':'number','minimum':0,'maximum':1},'y':{'type':'number','minimum':0,'maximum':1},
+    'start':{'type':'number','minimum':0},'end':{'type':'number','exclusiveMinimum':0},
+    'max_width':{'type':'number','exclusiveMinimum':0,'maximum':1},'size':{'type':'number','minimum':.6,'maximum':1.8},
+    'on_light':B,'emphasis':B,'primary_color':{'type':'string','pattern':'^#[0-9a-fA-F]{6}$'},
+    'secondary_color':{'type':'string','pattern':'^#[0-9a-fA-F]{6}$'},'animation':{'enum':['fade','reveal','none']}},['primary','x','y'])
 TAKE=obj({'take_id':S,'sentence_id':S,'source_start':N,'source_end':N,'text':S,'gap_after':N,'intentional_repeat':B,'reason':S,'source_review_id':S},['take_id','sentence_id','source_start','source_end'])
 INSERT_FIELDS={'asset_id':S,'source_in':N,'duration':N,'product':S,'group':S,'gain_db':N}
 NARRATION_OPERATION={'oneOf':[
@@ -67,6 +73,12 @@ TOOLS=[
       {**REV,'action':{'enum':['replace','suspend','restore']},'cues':{'type':'array','maxItems':64,'items':obj({'scene_id':S,'offset':N,'type':{'enum':list(sound_tools.sd.KINDS)},'gain_db':N,'reason':S,'evidence_segments':{'type':'array','items':I}},['scene_id','offset','type','gain_db'])},'music':obj({'mode':{'enum':['selected','segments','none']},'segments':{'type':'array','maxItems':100,'items':obj({'asset_id':S,'start':N,'end':N,'source_in':N,'gain_db':N,'fade_in':N,'fade_out':N},['asset_id','start','end'])}},['mode']),'summary':S,'dry_run':B},['project_id','expected_revision','cues']),
  tool('sound_audition','提取真实 WAV 片段供回听，并返回 RMS/峰值 dBFS，不做响度归一化。source=asset/export/reference/effect；分别传 asset_id/export_id/effect。最长30秒，gain_db默认0。内置音效返回完整一次。无音频感知能力不能声称听过；分段BGM最终效果需回听导出混音。',
       {**PID,'source':{'enum':['asset','export','reference','effect']},'asset_id':S,'export_id':S,'effect':{'enum':list(sound_tools.sd.KINDS)},'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':30},'gain_db':{'type':'number','minimum':-60,'maximum':6}},['project_id','source'],True),
+ tool('visual_read','读取一个实拍镜头当前生效的产品标识、原尺寸边界、动画和用户修改保护。源时间线与精剪计划共用；不返回未调色缩略图冒充成片。',
+      {**PID,'scene_id':S},['project_id','scene_id'],True),
+ tool('visual_edit','修改一个实拍镜头的完整标识数组，保留声音、调色和镜头编排。先visual_read；labels字段primary/secondary、x/y画幅比例、start/end镜头内秒、max_width、size(0.6–1.8)、on_light/emphasis、primary_color/secondary_color(#RRGGBB)、animation(fade/reveal/none)。支持dry_run。用户保护的标识不能覆盖或解锁。修改后visual_check及实际preview/render复查。',
+      {**REV,'scene_id':S,'labels':{'type':'array','maxItems':8,'items':VISUAL_LABEL},'dry_run':B},['project_id','expected_revision','scene_id','labels']),
+ tool('visual_check','按一个镜头的实际字体和标识参数做原尺寸重复渲染、静止期像素稳定性、边界及标识重叠检查；返回具体抽样帧。不是全片逐帧观看或实拍防抖检查。',
+      {**PID,'scene_id':S},['project_id','scene_id'],True),
  tool('graphic_create','创建可编辑示意动画素材，不执行任意代码。spec: template=comparison 或 signal_flow，frames=30–1800，theme=dark/light，heading/note 可选，columns=2–4 列，每列 title/accent；comparison 用 rows:[{label,value}]，各列等行数；signal_flow 用 nodes:[文字]。返回 asset_id 后用 storyboard_assign 或 project_edit 编排，production_prepare 后导出。修改 spec 再创建新素材版本，不覆盖旧素材。',
       {**REV,'name':S,'spec':{'type':'object'},'dry_run':B},['project_id','expected_revision','name','spec']),
  tool('production_preflight','检查当前工作台时间线能否直接准备精剪。无需外部制作脚本；先完成口播编译/镜头编排、配置 LUT 与声音，再 run_job(kind=production_prepare,expected_revision=最新版本)。只读检查不发起模型请求。',PID,['project_id'],True),
@@ -231,6 +243,8 @@ def edit(args):
             else:raise ValueError('操作格式无效：每项必须包含 op（例如 update_scene），不是 operation/kind；update_scene 还需 scene_id 和 patch。请读 project_read(section=editing_rules)。')
         issues=media.validate_plan(q) if q['scenes'] else narration.compilation_issues(q)
         errors=[x for x in issues if x['severity']=='error']
+        from .visual_editor import guard
+        guard(p,q)
         if args.get('dry_run'):return {'dry_run':True,'revision':p['revision'],'changes':changes,'issues':issues,'can_apply':not errors}
         if errors:raise ValueError('修改未保存：'+errors[0]['text'])
         core.commit_change(p,q,'Agent 修改 · '+scope)
@@ -302,6 +316,9 @@ def execute(name,args,job_runner):
     if name=='sound_plan':return sound_tools.save_plan(args)
     if name=='sound_audition':return sound_tools.audition(args)
     if name=='graphic_create':return generated_graphics.create(args)
+    if name in ('visual_read','visual_edit','visual_check'):
+        from . import visual_editor
+        return {'visual_read':visual_editor.read,'visual_edit':visual_editor.edit,'visual_check':visual_editor.check}[name](args)
     if name=='production_preflight':return production_build.read(args)
     if name=='production_release':return production_build.release(args)
     if name=='finishing_retime':

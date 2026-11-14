@@ -88,7 +88,7 @@ def smooth(value):
 
 
 def composite_at(layers, elapsed, duration, *, background=None, style=None):
-    """Same raster/coordinates at every time. Only opacity changes."""
+    """Fixed glyphs and coordinates; animate opacity or reveal a cropped glyph."""
     style = style or load_style()
     if duration <= 0:
         raise ValueError('Duration must be positive.')
@@ -99,11 +99,16 @@ def composite_at(layers, elapsed, duration, *, background=None, style=None):
     if elapsed < 0 or elapsed >= duration:
         return out
     for q in layers:
-        alpha = smooth((elapsed - q['delay']) / style['fade_in_seconds'])
-        alpha *= smooth((duration - elapsed) / style['fade_out_seconds'])
+        mode = q.get('animation','fade')
+        alpha = 1 if mode == 'none' else smooth((elapsed - q['delay']) / style['fade_in_seconds']) * smooth((duration - elapsed) / style['fade_out_seconds'])
         if alpha <= 0:
             continue
         im = q['image']
+        if mode == 'reveal':
+            # Reveal the frozen glyph from the left; never scale or move its origin.
+            width = round(im.width * smooth((elapsed-q['delay'])/.32))
+            if width <= 0: continue
+            im = im.crop((0,0,width,im.height))
         if alpha < 1:
             im = im.copy()
             im.putalpha(im.getchannel('A').point(lambda a: round(a * alpha)))

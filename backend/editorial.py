@@ -36,16 +36,32 @@ def label_layers(p, scene):
     style = style_for(p)
     result = []
     for label in scene.get('labels', []):
-        layers = make_label(label['primary'], label.get('secondary',''),
-            label['x'] * p['width'], label['y'] * p['height'], style=style,
-            on_light=label.get('on_light',False), emphasis=label.get('emphasis',True),
-            max_width=p['width'] * label.get('max_width', .46))
+        layers = layers_for_label(p, label, style)
         result.append((label.get('start',0), label.get('end',scene['frames']/p['fps']), layers))
     # Legacy title content can use the new type treatment without deleting it.
     if not result and scene.get('title') and enabled(p):
         layers = make_label(scene['title'],'',p['width']*.5,p['height']*.10,style=style,max_width=p['width']*.85)
         result.append((0,scene['frames']/p['fps'],layers))
     return result
+
+
+def layers_for_label(p, label, style=None):
+    """One raster implementation for the editor, generic export and finishing export."""
+    style = copy.deepcopy(style or style_for(p))
+    size = label.get('size', 1)
+    for key in ('primary_size', 'secondary_size', 'line_offset'):
+        style[key] = round(style[key] * size)
+    tone = 'dark' if label.get('on_light') else 'light'
+    for key in ('primary', 'secondary'):
+        if label.get(key+'_color'):
+            style['colors'][tone+'_'+key] = label[key+'_color']
+            if key == 'secondary': style['colors'][tone+'_accent'] = label[key+'_color']
+    layers = make_label(label['primary'], label.get('secondary',''),
+        label['x']*p['width'], label['y']*p['height'], style=style,
+        on_light=label.get('on_light',False), emphasis=label.get('emphasis',True),
+        max_width=p['width']*label.get('max_width',.46))
+    for layer in layers: layer['animation'] = label.get('animation','fade')
+    return layers
 
 def paint_labels(im, cached, local, style):
     for start,end,layers in cached:
@@ -54,7 +70,7 @@ def paint_labels(im, cached, local, style):
 
 def label_issues(p):
     issues=[]
-    fields={'primary','secondary','x','y','on_light','emphasis','start','end','max_width'}
+    fields={'primary','secondary','x','y','on_light','emphasis','start','end','max_width','size','primary_color','secondary_color','animation'}
     for i,s in enumerate(p['scenes']):
         try:
             labels=s.get('labels',[])
@@ -63,6 +79,13 @@ def label_issues(p):
                 if not isinstance(label,dict) or set(label)-fields:raise ValueError('标识包含不支持的参数')
                 if not isinstance(label.get('primary'),str) or not isinstance(label.get('secondary',''),str):raise ValueError('标识需要文字内容')
                 if len(label['primary'])>80 or len(label.get('secondary',''))>100:raise ValueError('请精简过长标识')
+                if label.get('animation','fade') not in ('fade','reveal','none'):raise ValueError('标识动画无效')
+                size=label.get('size',1)
+                if type(size) not in (int,float) or not math.isfinite(size) or not .6<=size<=1.8:raise ValueError('标识字号比例应为 0.6–1.8')
+                for key in ('primary_color','secondary_color'):
+                    if key in label and (not isinstance(label[key],str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',label[key])):raise ValueError('标识颜色需要 #RRGGBB')
+                for key in ('on_light','emphasis'):
+                    if key in label and type(label[key]) is not bool:raise ValueError('标识明暗选项无效')
                 a,b=label.get('start',0),label.get('end',s['frames']/p['fps'])
                 if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in [a,b,label.get('x'),label.get('y'),label.get('max_width',.46)]):raise ValueError('坐标和时间必须为有效数值')
                 if not 0<=a<b<=s['frames']/p['fps']+.001:raise ValueError('标识时间超出本镜头')
