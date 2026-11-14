@@ -16,6 +16,9 @@
 | `backend/visual_editor.py` / `frontend/src/VisualEditor.jsx` | 实际底片排版、固定字形预览、人工标识保护与重复渲染检查 |
 | `backend/sound*.py` / `listening_alignment.py` | 配乐、音效、试听与对齐 |
 | `backend/delivery.py` / `project_handoff.py` | 导出检查、问题复查、复制与只读交接 |
+| `backend/timeline_view.py` / `frontend/src/TimelineStudio.jsx` | 统一分轨视图、导出批注锚点、版本对照与真实预览 |
+| `backend/style_packs.py` / `edit_evaluations.py` | 风格复用、真实编辑案例冻结与隔离重放 |
+| `backend/project_transfer.py` / `frontend/src/ProjectTools.jsx` | 工程包、哈希重连、副本导入与 OTIO 交接 |
 | `agent_mcp.py` | stdio MCP 桥接，复用正在运行的本地服务 |
 | `presets/` | 通用文字与画面样式预设 |
 | `tests/` | 隔离工程的单元及媒体集成测试 |
@@ -31,6 +34,8 @@ Agent 不是自由执行任意脚本的渲染器。它使用带 schema 的结构
 v0.18 的图形组件冻结真实素材帧并纳入制作依赖；声音目录与按需下载分离，真实音效沿用试听避让和混音依赖约束。原生精剪的最终合成片段只有通过校验才登记复用，缓存绑定后端版本、画面参数和依赖。导出异常扫描单独保存文件绑定的候选，不修改工程，也不把自动检测当作人工验收。详见 [组件、声音与导出检查](creative-pipeline-v0.18.md)。
 
 ## 开发注意
+
+v0.19 的批注绑定导出时的工程快照和稳定镜头编号，返修不会仅按旧秒数猜位置。局部标识与调色修改限制在批注绑定范围；风格包沿用版本提交和人工保护。迁移后只为哈希相同的媒体刷新路径指纹，历史验收不继承。任务案例保存起始和目标快照，在副本执行、按实际工程与文件验收，不把参数相同当作审美通过。详见 [分轨返修、风格复用与工程验收](studio-workflows-v0.19.md)。
 
 `backend.server` 在导入时初始化数据库并恢复运行状态。不要在连接生产 `data/` 的脚本中随意导入它。测试的 `tests/conftest.py` 会在导入前设置临时 `AICUT_DATA_DIR`；新测试应沿用这套隔离方式。
 

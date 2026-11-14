@@ -91,6 +91,11 @@ def review_update(args):
             start=args.get('start',0);end=args.get('end',start)
             if not all(type(v) in (int,float) and math.isfinite(v) for v in (start,end)) or not 0<=start<=end<=e['duration']:raise ValueError('问题时刻超出该导出文件')
             issue={'id':core.uid(),'category':args.get('category','visual'),'note':note,'export_id':e['id'],'export_revision':e['revision'],'start':start,'end':end,'created':core.now(),'history':[]}
+            from .timeline_view import anchors
+            try:issue['anchor']=anchors(p,e,start,end,args.get('rect'))
+            except ValueError as exc:
+                if args.get('rect') is not None:raise
+                issue['anchor_error']=str(exc)
             s['issues'].append(issue)
         else:
             issue=next((x for x in s['issues'] if x['id']==args.get('issue_id')),None)

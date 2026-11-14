@@ -66,6 +66,23 @@ def bootstrap():
     return {'runtime':runtime.status(),'projects':[{'id':p['id'],'name':p['name'],'status':p['status'],'updated':p['updated'],'asset_count':len(p['assets']),'scene_count':len(p['scenes'])} for p in list_projects()],'provider':provider_config(),'system':{'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'concat_installed':bool(concat_bridge.binary()),'concat_path':concat_bridge.binary(),'data_dir':str(DATA),'platform':'Windows'},'jobs':job_list()}
 @app.get('/api/projects/{pid}')
 def project(pid):return {'project':public_project(get_project(pid)),'jobs':job_list(pid),'events':events(pid),'agent_active':AGENT_PROJECTS.get(pid)}
+@app.get('/api/projects/{pid}/timeline')
+def timeline(pid,export_id:str=''):
+    from .timeline_view import view,at_revision
+    from .delivery import entry
+    p=get_project(pid)
+    return view(at_revision(p,entry(p,export_id)['revision']) if export_id else p)
+@app.post('/api/projects/{pid}/review-agent')
+async def review_agent(pid,request:Request):
+    body=await request.json()
+    from .timeline_view import repair_context
+    p=get_project(pid)
+    if body.get('expected_revision')!=p['revision']:raise ValueError('工程版本已变化')
+    context=repair_context({'project_id':pid,'issue_id':body['issue_id']})
+    if context['mapping']!='linked':raise ValueError('原镜头或口播选段已删除，请先人工重新定位')
+    scope=body.get('scope','labels')
+    instruction='处理用户登记的批注 '+body['issue_id']+'。先 review_context 读取绑定镜头、选段和问题原文。仅修改选定范围；完成后 revision_diff 对照起始版本并生成覆盖返修位置的预览，保留未通过复查的问题。'
+    return agent_runner.start(pid,{'instruction':instruction,'scope':scope,'request_limit':body.get('request_limit',8),'allow_vision':True,'repair_issue_id':body['issue_id']},start_job)
 @app.post('/api/projects')
 async def new(request:Request):
     body=await request.json();return public_project(create_project(str(body.get('name','新的视频项目'))))
@@ -136,6 +153,22 @@ async def jobs(pid,request:Request):
 def start_job(pid,body):
     runtime.ensure_current()
     kind=body.get('kind');get_project(pid)
+    if kind in ('project_package','editor_handoff','timeline_preview'):
+        p=get_project(pid);revision=body.get('expected_revision')
+        if type(revision) is not int or revision!=p['revision']:raise ValueError('需要最新工程版本')
+        from . import project_transfer,timeline_view
+        if kind=='project_package':
+            if type(body.get('include_media',True)) is not bool:raise ValueError('素材打包选项无效')
+            return submit(pid,'整理可迁移工程',lambda t:project_transfer.package(pid,t,revision,body.get('include_media',True)))
+        if kind=='editor_handoff':return submit(pid,'导出 OTIO 交接工程',lambda t:project_transfer.handoff(pid,t,revision))
+        from .production import number
+        start=number(body.get('start',0),0,10800,'预览起点');seconds=number(body.get('seconds',15),.1,60,'预览长度')
+        if start>=sum(s['frames'] for s in p['scenes'])/p['fps']:raise ValueError('预览起点超出时间线')
+        def preview_work(task):
+            if get_project(pid)['revision']!=revision:raise ValueError('工程已变化')
+            if not p.get('production'):production_build.prepare(pid,task,revision)
+            return render_project(pid,task,start,seconds)
+        return submit(pid,'准备并预览实际混音',preview_work)
     if kind=='export_scan':
         from . import export_scan,delivery
         delivery.entry(get_project(pid),body.get('export_id'))

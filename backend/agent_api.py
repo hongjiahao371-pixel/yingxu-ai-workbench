@@ -35,7 +35,7 @@ EDIT_OPERATION=obj({
     'patch':{'type':'object','description':'update_scene/update_asset/set_project 的修改字段。文字标识放 patch.labels 数组内，不是独立操作。完整字段见 project_read(section=editing_rules)。'},
     'scenes':{'type':'array','items':{'type':'object'},'description':'replace_timeline 的完整镜头数组。'},
     'items':{'type':'array','items':{'type':'object'},'description':'set_listening/set_takes 的完整数组。'}},['op'])
-JOB_KINDS=['export_scan','scan','transcribe','understand','plan','roughcut','render','preview','revise','concat','reference','reference_scan','motion','reference_deep','reference_audio','sound_semantics','sound_design','narration_compile','narration_verify','narration_source_verify','production_prepare']
+JOB_KINDS=['timeline_preview','export_scan','scan','transcribe','understand','plan','roughcut','render','preview','revise','concat','reference','reference_scan','motion','reference_deep','reference_audio','sound_semantics','sound_design','narration_compile','narration_verify','narration_source_verify','production_prepare']
 
 def tool(name,description,properties,required=(),read=False):
     return {'name':name,'description':description,'inputSchema':obj(properties,required),
@@ -45,6 +45,19 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('timeline_read','读取实际工程的分轨时间线。summary/scenes/captions/takes/listening/cues/exports 分页；旧导出不代表新修改已渲染。',{**PID,'section':{'enum':['summary','scenes','captions','takes','listening','cues','exports']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+ tool('review_context','按批注绑定的稳定镜头与选段编号读取当前返修位置和旧画面区域；映射丢失时不猜旧秒数。',{**PID,'issue_id':S},['project_id','issue_id'],True),
+ tool('revision_diff','对比旧工程快照与当前工程，列出被修改的镜头、字段及可撤回版本。',{**PID,'from_revision':I,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id','from_revision'],True),
+ tool('style_pack_list','读取可应用的风格包；仅样式与调色起点，不携带前一个产品的文案。',{},read=True),
+ tool('style_pack_capture','从当前已确认镜头保存标识、调色与声音级别为风格包，不修改工程。',{**REV,'scene_id':S,'name':S},['project_id','expected_revision','scene_id','name']),
+ tool('style_pack_apply','向明确选中的源镜头应用风格包。默认仅预览变化；parts=labels/color/sound。保留人工保护、锁定、LUT 与试听轨。精剪需先释放到源时间线。',{**REV,'pack_id':S,'scene_ids':{'type':'array','minItems':1,'maxItems':2000,'uniqueItems':True,'items':S},'parts':{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':['labels','color','sound']}},'dry_run':B},['project_id','expected_revision','pack_id','scene_ids']),
+ tool('project_package','创建可迁移工程包或仅依赖清单，后台执行并校验文件 SHA-256；不包括 API 设置与聊天记录。',{**REV,'include_media':B},['project_id','expected_revision']),
+ tool('project_import_package','检查迁移包；可在指定 search_roots 搜索按内容哈希匹配的素材。dry_run=false 导入为全新副本，保留原项目。',{'folder':S,'search_roots':{'type':'array','maxItems':10,'items':S},'dry_run':B},['folder']),
+ tool('editor_handoff','后台导出标准 OTIO 原片剪点与整轨声音，并回读验证。不转换为其他软件的原生调色或标识效果。',{**REV},['project_id','expected_revision']),
+ tool('evaluation_list','读取真实剪辑任务验收案例及副本索引；不调用模型。',{},read=True),
+ tool('evaluation_capture','用户明确 approved=true 后，将当前工程保存为目标版本，from_revision 指定该任务起始版本；冻结实际媒体哈希。不等于已自动通过审美验收。',{**REV,'from_revision':I,'name':S,'instruction':S,'approved':B,'facets':{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':['narration','listening','labels','color','sound','shots']}}},['project_id','expected_revision','from_revision','name','instruction','approved']),
+ tool('evaluation_trial','从案例起始快照创建新试验工程，不自动调用模型、不改原工程。',{'case_id':S},['case_id']),
+ tool('evaluation_check','将试验副本与用户确认的目标版本比较：剪点、试听、标识、调色、声音及实际导出检查。附模型次数与用量；不自动打审美分数。',{**PID,'case_id':S},['project_id','case_id'],True),
  tool('graphic_catalog','读取可复用图形组件、参数和示例：真实产品图对比、分频与独立驱动、报告放大与荧光笔。示例不是产品事实。',{},read=True),
  tool('graphic_preview','用真实图片/实拍素材编号生成组件的一帧预览，不保存工程；spec 按 graphic_catalog，image={asset_id,seconds}，frame 是组件内帧号。用不同帧复核后 graphic_create 保存。',{**PID,'spec':{'type':'object'},'frame':I},['project_id','spec'],True),
  tool('sound_library_search','搜索固定 OpenFilm CC0 音乐/音效目录，不联网；支持中英文关键词、种类、时长、能量、BPM 排序。结果是候选，不代表听感判断。',{'query':S,'kind':{'enum':['all','music','sfx']},'min_seconds':N,'max_seconds':N,'energy':{'type':'integer','minimum':1,'maximum':10},'bpm':{'type':'number','minimum':20,'maximum':300},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':50}},read=True),
@@ -72,7 +85,7 @@ TOOLS=[
  tool('delivery_check','核对当前完整成片的工程版本、制作计划、全帧解码报告、实际文件 SHA-256 及未解决的问题。verify_file默认true读取文件；false仅使用未变化文件的既有校验。can_copy不是审美或全片听审通过。',
       {**PID,'export_id':S,'verify_file':B},['project_id','export_id'],True),
  tool('review_update','登记并跟进导出的问题。report 填 category(visual/audio/content)、start/end(导出内秒)、note。resolve 填 issue_id、当前导出 export_id、真实工具返回的 evidence_id 和复查结论 note。实际抽帧/音频仅证明提取，复查结论由调用者承担；不可声称完整观看或听审。改版后旧解决记录需重新复查。',
-      {**REV,'expected_review_revision':I,'action':{'enum':['report','resolve']},'export_id':S,'issue_id':S,'evidence_id':S,'category':{'enum':['visual','audio','content']},'start':{'type':'number','minimum':0},'end':{'type':'number','minimum':0},'note':S},['project_id','expected_revision','expected_review_revision','action','export_id','note']),
+      {**REV,'expected_review_revision':I,'action':{'enum':['report','resolve']},'export_id':S,'issue_id':S,'evidence_id':S,'category':{'enum':['visual','audio','content']},'start':{'type':'number','minimum':0},'end':{'type':'number','minimum':0},'rect':CROP,'note':S},['project_id','expected_revision','expected_review_revision','action','export_id','note']),
  tool('sound_read','读取当前声音方案、配乐素材、内置音效用途与参考声音证据。summary/ assets/ reference_summary/ reference_segments/ reference_levels 分页；参考分析没有完成时不会编造结果。',
       {**PID,'section':{'enum':['summary','assets','reference_summary','reference_segments','reference_levels']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('sound_plan','直接保存完整声音方案，不额外调用模型。action 默认 replace；需修改已有声音方案关联的画面时，先 production_release，再 action=suspend,cues=[] 暂存方案并停用（保留全部配乐音效参数），project_edit 改镜头后 action=restore,cues=[] 重新核验并恢复。暂存/恢复不同时传music或summary，也不自动证明新画面与音效匹配。replace 时 cues 每项 scene_id、offset(镜头内秒)、type(click/whoosh/pop/chime/impact/typing/asset)、gain_db(-24..-6)、reason、evidence_segments(无依据时[])。type=asset 另传本项目 asset_id、source_in、seconds(0.01–10)，支持真实素材音效。music.mode 为 selected、none、segments；segments 每项 asset_id、start/end(成片秒)、source_in、gain_db(-60..0)、fade_in/fade_out(0..5秒)。分段不重叠、不循环，总music_db与口播避让生效。replace每次替换全部方案；cues=[]清空音效。试听期间非试听轨静音，音效不能与试听相交。精剪先production_release，改完重新production_prepare。',
@@ -297,6 +310,20 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name in ('timeline_read','review_context','revision_diff'):
+        from . import timeline_view
+        return {'timeline_read':timeline_view.read,'review_context':timeline_view.repair_context,'revision_diff':timeline_view.diff}[name](args)
+    if name.startswith('style_pack_'):
+        from . import style_packs
+        return {'style_pack_list':style_packs.listing,'style_pack_capture':style_packs.capture,'style_pack_apply':style_packs.apply}[name](args)
+    if name in ('project_package','editor_handoff'):
+        return job_runner(args['project_id'],dict(args,kind=name))
+    if name=='project_import_package':
+        from .project_transfer import import_package
+        return import_package(args)
+    if name.startswith('evaluation_'):
+        from . import edit_evaluations as ev
+        return {'evaluation_list':ev.listing,'evaluation_capture':ev.capture,'evaluation_trial':ev.trial,'evaluation_check':ev.evaluate}[name](args)
     if name=='project_handoff':
         from . import project_handoff
         return project_handoff.read(args)

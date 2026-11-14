@@ -10,3 +10,4 @@ scipy>=1.14
 faster-whisper>=1.1
 pytest>=8
 jsonschema>=4.23,<5
+opentimelineio>=0.18,<0.19
