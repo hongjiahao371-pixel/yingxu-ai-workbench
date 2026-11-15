@@ -67,7 +67,7 @@ cd ..
 
 ## 连接 ZCode 等 AI Agent
 
-把 [MCP 配置示例](examples/mcp.json) 中的两个路径改为实际安装路径，再加入智能体的 MCP 配置。桥接程序会连接本机工作台；未启动时可以启动工作台。
+ZCode 可在工作台安装目录运行 `python -X utf8 connect_agent.py --apply --check` 自动连接并检查；保留其他设置并备份原配置。也可使用 [ZCode 配置示例](examples/zcode.json)。其他宿主使用 [通用 MCP 配置示例](examples/mcp.json)，把两个路径改为实际安装路径。桥接程序会连接本机工作台；未启动时可以启动工作台。完整说明见 [Agent 接入](docs/agent-setup.md)。
 
 外部 Agent 的模型凭证由它自己的宿主管理；只有使用工作台内置 Agent 时，才会使用工作台配置的模型 API。
 

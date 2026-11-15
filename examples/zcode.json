@@ -1,0 +1,14 @@
+{
+  "mcp": {
+    "servers": {
+      "yingxu-workbench": {
+        "type": "stdio",
+        "command": "D:/Apps/yingxu-ai-workbench/.venv/Scripts/python.exe",
+        "args": ["-X", "utf8", "D:/Apps/yingxu-ai-workbench/agent_mcp.py"],
+        "env": {"PYTHONUTF8": "1"},
+        "enabled": true,
+        "timeoutMs": 120000
+      }
+    }
+  }
+}

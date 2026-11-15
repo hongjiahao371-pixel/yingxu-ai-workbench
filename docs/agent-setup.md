@@ -9,12 +9,29 @@
 ## 连接检查
 
 1. 按 README 安装依赖并构建网页。
-2. 复制 `examples/mcp.json`，把 Python 与桥接文件路径替换为真实绝对路径。
+2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
 3. 重载宿主的 MCP 配置，确认能列出 66 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
 工具 schema 由运行中的服务提供，保持宿主与后台版本一致。不要猜测素材编号、选段编号、导出编号或剪点。
+
+## ZCode 连接助手
+
+在已安装工作台的目录中，使用安装依赖时的 Python 执行：
+
+```powershell
+python -X utf8 connect_agent.py
+python -X utf8 connect_agent.py --apply --check
+```
+
+第一条只显示是否需要更新，第二条把连接合并到 `~/.zcode/cli/config.json`，保留其余设置、备份原文件，并实际执行 MCP 握手、列工具、读取本机工作台状态。检查不调用模型 API。同名连接不同则拒绝覆盖，确认安装位置后用 `--replace`；`--app-dir` 可以指定另一份已安装工作台，`--python` 可以指定其 Python。
+
+ZCode 的原生配置是 `mcp.servers`，通用示例的顶层 `mcpServers` 不能直接替换它。若原先使用 `~/.agents/mcp.json` 兼容配置，新增原生服务器会让同层兼容配置失效，助手会停止写入，避免其他工具消失。应先在 ZCode 中迁移已有连接。不要把 API 密钥填进 MCP 配置；外部 Agent 使用宿主自己的模型配置。
+
+写入后打开 **ZCode → 设置 → MCP 服务器**，确认 `yingxu-workbench` 已启用并连接。在新会话让模型实际调用 `workbench_status`、`agent_capabilities` 和某个测试工程的 `project_read(section="summary")`。助手的桥接检查与宿主实际调用是两个验证层，前者不能证明宿主会话已重载。
+
+已在 Windows 的 ZCode 3.18.2 与工作台 0.19.2 上完成上述客户端连接及三项只读调用：读取到运行版本、66 个工具和独立验证工程。此结果证明接入可用；完整剪辑、导出以及成片质量需要各自的实际验证。
 
 ## 新任务与接续
 
