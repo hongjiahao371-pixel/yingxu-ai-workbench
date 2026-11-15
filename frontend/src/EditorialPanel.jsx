@@ -8,7 +8,8 @@ import NativeToolsPanel from './NativeToolsPanel';
 import CreativeLibrary from './CreativeLibrary';
 
 export default function EditorialPanel({project,busy,api,act,job}){
- const [info,setInfo]=useState(null),[report,setReport]=useState(null),[sid,setSid]=useState(''),[labels,setLabels]=useState([]),[copied,setCopied]=useState(false),[error,setError]=useState('');
+ const [info,setInfo]=useState(null),[report,setReport]=useState(null),[sid,setSid]=useState(''),[labels,setLabels]=useState([]),[copied,setCopied]=useState(false),[error,setError]=useState(''),[connectionHost,setConnectionHost]=useState('zcode');
+ const connectionConfig=info&&(connectionHost==='zcode'?{mcp:{servers:Object.fromEntries(Object.entries(info.config.mcpServers).map(([name,server])=>[name,{...server,type:'stdio',enabled:true,timeoutMs:120000}]))}}:info.config);
  const scene=project.scenes.find(s=>s.id===sid);
  const refresh=()=>api(`/projects/${project.id}/editorial`).then(setReport).catch(e=>setError(e.message));
  useEffect(()=>{let live=true;api('/agent/tools').then(v=>live&&setInfo(v)).catch(e=>live&&setError(e.message));return()=>{live=false}},[]);
@@ -28,8 +29,9 @@ export default function EditorialPanel({project,busy,api,act,job}){
    </section>
    <section className="editorial-card"><span className="eyebrow">AI Agent 连接</span><h2>让 Agent 操作真实工程</h2><p>读取素材和画面，提交修改，运行检查、预览与导出。每次修改保留版本，限定范围并检查冲突。</p>
     <div className="agent-capabilities"><span><PlugZap size={18}/>{info?.tools.length||'—'} 个可调用工具</span><span>本机运行 · MCP 接入</span></div>
-    <button className="button" disabled={!info} onClick={async()=>{try{await navigator.clipboard.writeText(JSON.stringify(info.config,null,2));setCopied(true)}catch(e){setError('无法复制，请展开下方配置手动复制')}}}><Copy size={16}/>{copied?'已复制连接配置':'复制 Agent 连接配置'}</button>
-    <details><summary>连接配置与调用范围</summary><pre>{info&&JSON.stringify(info.config,null,2)}</pre><p>把配置添加到支持 MCP 的 Agent 客户端。工作台会自动启动；仅模型分析类任务调用你配置的 API。连接配置不包含密钥。</p><div className="tool-tags">{info?.tools.map(t=><code key={t.name}>{t.name}</code>)}</div></details>
+    <div className="editorial-actions"><label>连接到 <select aria-label="Agent 客户端" value={connectionHost} onChange={e=>{setConnectionHost(e.target.value);setCopied(false)}}><option value="zcode">ZCode</option><option value="generic">其他 MCP 客户端</option></select></label><button className="button" disabled={!info} onClick={async()=>{try{await navigator.clipboard.writeText(JSON.stringify(connectionConfig,null,2));setCopied(true)}catch(e){setError('无法复制，请展开下方配置手动复制')}}}><Copy size={16}/>{copied?'已复制连接配置':`复制${connectionHost==='zcode'?' ZCode':' Agent'} 连接配置`}</button></div>
+    <p>{connectionHost==='zcode'?'在 ZCode 设置 → MCP 服务器添加连接。写入配置文件时，将 mcp.servers 合并到已有设置，保留其他连接。':'把连接添加到客户端的 MCP 设置，保留已有连接。'} 连接后，在新会话中让 Agent 读取工作台状态以确认可用。</p>
+    <details><summary>连接配置与调用范围</summary><pre>{connectionConfig&&JSON.stringify(connectionConfig,null,2)}</pre><p>工作台会自动启动。连接配置不包含密钥，外部 Agent 使用客户端中选择的模型。</p><div className="tool-tags">{info?.tools.map(t=><code key={t.name}>{t.name}</code>)}</div></details>
    </section>
   </div>
   <HandoffPanel project={project} api={api}/>
