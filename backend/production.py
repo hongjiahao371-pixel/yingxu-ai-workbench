@@ -166,12 +166,25 @@ def status(p,dependencies=False):
     m=state['plan']
     return {'attached':True,'ready':not issues,'engine':ENGINE,'origin':state.get('origin','imported'),'revision':p['revision'],'issues':issues,'scenes':len(m['scenes']),'continuous_groups':len(m.get('continuity_groups',[])),'duration':m['total_frames']/30,'listening':sum(s['kind']=='listening' for s in m['scenes']),'audio':'锁定本次 AAC 混音，完整导出逐包复制','source':state['source'],'limits':['制作计划不替代口播审听和审美验收','实拍、固定双行标识与试听画面；新片仍需编排和校准']}
 
+def source_asset(p,production_id):
+    asset=((p.get('production') or {}).get('plan') or {}).get('assets',{}).get(production_id)
+    if not asset:return None
+    path=str(Path(asset['path']).resolve()).casefold()
+    return next((a for a in p.get('assets',[]) if str(Path(a['path']).resolve()).casefold()==path),None)
+
+
 def read(args):
     p=core.get_project(args['project_id']);s=status(p,True)
     if not s['attached'] or args.get('section','summary')=='summary':return s
     m=p['production']['plan'];section=args['section'];rows=list(m['assets'].values()) if section=='assets' else m[section]
-    lo=args.get('offset',0);hi=lo+args.get('limit',30)
-    return {'revision':p['revision'],'total':len(rows),'items':rows[lo:hi],'next_offset':hi if hi<len(rows) else None}
+    lo=args.get('offset',0);hi=lo+args.get('limit',30);items=copy.deepcopy(rows[lo:hi])
+    if section in ('assets','scenes'):
+        for row in items:
+            original=source_asset(p,row['id'] if section=='assets' else row['asset'])
+            row['source_asset_id']=original['id'] if original else None
+            row['source_asset_name']=original.get('name','') if original else ''
+    return {'revision':p['revision'],'total':len(rows),'items':items,'next_offset':hi if hi<len(rows) else None,
+            **({'id_usage':'grade 使用制作素材 id；inspect_frame 和 progress_record 使用 source_asset_id。源片抽帧不含调色和标识；检查渲染请用 export_id。'} if section in ('assets','scenes') else {})}
 
 def legacy_plan(folder,p):
     timeline=json.loads((folder/'timeline.json').read_text('utf8'));params=json.loads((folder/'grade_params.json').read_text('utf8'))

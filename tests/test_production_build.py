@@ -49,6 +49,28 @@ def test_new_project_preflight_readonly_compile_render_and_release(project):
     assert not q.get('production') and q['exports']==saved['exports'] and r['revision']==2
     assert prepare(q)['revision']==3
 
+
+def test_production_media_ids_map_to_inspectable_sources_without_mutation(project):
+    p=project;prepare(p);before=core.get_project(p['id'])
+    for section in ('assets','scenes'):
+        result=pr.read(dict(project_id=p['id'],section=section,limit=1))
+        assert len(result['items'])==1 and result['items'][0]['source_asset_id']=='v'
+        assert result['items'][0]['source_asset_name']=='实拍'
+        assert 'source_asset_id' in result['id_usage']
+    aid=next(iter(before['production']['plan']['assets']))
+    with pytest.raises(ValueError,match='source_asset_id=v'):
+        agent_api.frame(dict(project_id=p['id'],asset_id=aid,seconds=.5))
+    result=agent_api.frame(dict(project_id=p['id'],asset_id='v',seconds=.5))
+    assert result['frame']['data'] and result['seconds']==.5
+    assert core.get_project(p['id'])==before
+
+
+def test_production_source_mapping_never_falls_back_to_other_media(project):
+    p=project;prepare(p);q=core.get_project(p['id']);aid=next(iter(q['production']['plan']['assets']))
+    assert pr.source_asset(q,'unknown') is None
+    q['assets'][0]['path']+='-different'
+    assert pr.source_asset(q,aid) is None
+
 def test_grade_and_all_labels_survive_prepare_release_cycle(project):
     p=project
     labels=[dict(primary='MR4',secondary='42 W',x=.3,y=.1,start=.1,end=.8),dict(primary='MR4BT',secondary='80 W',x=.7,y=.1)]

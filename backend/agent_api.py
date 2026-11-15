@@ -303,6 +303,9 @@ def frame(args):
         ref_fp=core.fingerprint(path);item={'path':path,'kind':'video',**media.probe(path)}
     else:
         rows=p['assets'] if asset else p['exports'];item=next((x for x in rows if x['id']==(asset or export)),None)
+        if asset and not item:
+            original=production.source_asset(p,asset)
+            if original:raise ValueError(f"{asset} 是制作素材编号；原素材抽帧请用 source_asset_id={original['id']}，秒数仍为源片时间。production_read 返回此映射；检查已渲染调色和标识请用 export_id。")
     if not item or not Path(item['path']).is_file():raise ValueError('找不到此工程媒体')
     observed_stamp=production.stamp(item['path']) if export else None
     if item.get('kind')=='audio':raise ValueError('纯音频没有画面')

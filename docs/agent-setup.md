@@ -65,6 +65,8 @@ ZCode 的原生配置是 `mcp.servers`，通用示例的顶层 `mcpServers` 不�
 
 `production_edit` 的调色参数在工具契约中列出完整范围，并在保存前验证。每项必须包含 `profile`、三个 `rgb_gains`、`midtone_delta`、`saturation` 和 `stabilization`；新工程使用 `profile="neutral"` 保留已配置 LUT，增稳只能选 `none`、`vidstab` 或 `subpixel`。缺少参数和非法选项会合并返回，未知字段（如 `gamma`）不会被悄悄忽略。参数合法只表示能够执行，不表示调色已经通过视觉检查。
 
+制作素材编号与原素材编号用途不同。`production_read(section="assets"/"scenes")` 返回 `source_asset_id` 和 `source_asset_name`：调色用制作素材 `id`，原片抽帧与进度依据用 `source_asset_id`；误把制作编号传给抽帧时会返回对应原素材编号。源片抽帧不包含工作台后加的 LUT、调色或标识，复查实际输出必须使用 `export_id`。无法匹配本工程源文件时不猜测其他素材。
+
 接续项目可以在网页点击“复制当前交接单”，交给已经连接 MCP 的 Agent。交接单提供有界摘要和分页读取入口；它本身不会开始剪辑、确认用户要求或扩大授权范围。
 
 v0.17 的 `visual_read` / `visual_edit` / `visual_check` 用于产品标识的读取、修改和重复渲染检查。先读取标识，再按最新工程版本提交完整标识数组。网页保存的人工修改会受到保护；Agent 应保留这些决定，只有用户在网页中解除保护后才能继续覆盖。操作与范围见 [画面与标识](visual-editor-v0.17.md)。
