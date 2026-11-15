@@ -1,6 +1,7 @@
 """Model-independent local tools. Long operations use the existing job queue."""
 from __future__ import annotations
 import base64,copy,hashlib,json,math,re,shutil,sys
+from itertools import islice
 from pathlib import Path
 from jsonschema import Draft202012Validator
 from . import core,editorial,media,recipes,narration,storyboard,production,production_build,runtime,generated_graphics,sound_tools,delivery
@@ -185,10 +186,17 @@ def validate_arguments(name,args):
     entry=next((t for t in TOOLS if t['name']==name),None)
     if not entry:raise ValueError('未知 Agent 工具')
     json.dumps(args,allow_nan=False)
-    errors=list(Draft202012Validator(entry['inputSchema']).iter_errors(args))
+    # Report several independent defects together, without an unbounded response.
+    # Otherwise a model fixes one missing field per paid request and may hit the
+    # consecutive-error stop before seeing the rest of the same invalid call.
+    errors=list(islice(Draft202012Validator(entry['inputSchema']).iter_errors(args),9))
     if errors:
-        error=errors[0];where='.'.join(map(str,error.absolute_path)) or name
-        raise ValueError('工具参数无效：'+where+'：'+error.message[:300])
+        details=[]
+        for error in errors[:8]:
+            where='.'.join(map(str,error.absolute_path)) or name
+            details.append(where+'：'+error.message[:300])
+        if len(errors)>8:details.append('还有其他参数问题；请按工具 schema 一并核对。')
+        raise ValueError('工具参数无效：'+'；'.join(details))
 
 def project_patch(q,patch):
     patch=copy.deepcopy(patch)

@@ -4,6 +4,7 @@ from backend import core,agent_api,agent_progress as ap,agent_history as ah,agen
 
 @pytest.fixture
 def p(tmp_path,monkeypatch):
+    core.init()  # Also runnable alone, without another test importing the server.
     monkeypatch.setattr(core,'api_key',lambda:'')
     source=tmp_path/'voice.wav';source.write_bytes(b'original-source-for-binding')
     image=tmp_path/'image.png';image.write_bytes(b'source-image-for-binding')
