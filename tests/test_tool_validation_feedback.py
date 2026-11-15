@@ -43,3 +43,28 @@ def test_valid_call_is_unchanged():
     original = copy.deepcopy(args)
     assert agent_api.validate_arguments('progress_record', args) is None
     assert args == original
+
+
+def test_grade_contract_reports_missing_field_and_unsupported_mode_together():
+    args=dict(project_id='p',expected_revision=1,changes=[dict(kind='grade',id='asset',value=dict(
+        profile='neutral',rgb_gains=[1,1,1],saturation=1,stabilization='standard'))])
+    with pytest.raises(ValueError) as caught:agent_api.validate_arguments('production_edit',args)
+    assert 'midtone_delta' in str(caught.value)
+    assert 'stabilization' in str(caught.value) and 'vidstab' in str(caught.value)
+
+
+@pytest.mark.parametrize('mode',['none','vidstab','subpixel'])
+def test_supported_grade_contract_and_other_change_shapes_stay_valid(mode):
+    args=dict(project_id='p',expected_revision=1,changes=[dict(kind='grade',id='asset',value=dict(
+        profile='neutral',rgb_gains=[1,1,1],midtone_delta=0,saturation=1,stabilization=mode)),
+        dict(kind='labels',id='scene',value=[]),dict(kind='label',id='scene',value=None),
+        dict(kind='test_title',id='scene',value='未开杜比'),dict(kind='redactions',id='scene',value=[])])
+    assert agent_api.validate_arguments('production_edit',args) is None
+
+
+@pytest.mark.parametrize('field,value',[('rgb_gains',[1,1]),('rgb_gains',[1,1,3]),('midtone_delta',.4),('brightness',1),('denoise','yes'),('gamma',1)])
+def test_grade_contract_rejects_out_of_range_or_silently_ignored_fields(field,value):
+    g=dict(profile='neutral',rgb_gains=[1,1,1],midtone_delta=0,saturation=1,stabilization='none')
+    g[field]=value
+    with pytest.raises(ValueError):agent_api.validate_arguments('production_edit',dict(
+        project_id='p',expected_revision=1,changes=[dict(kind='grade',id='asset',value=g)]))

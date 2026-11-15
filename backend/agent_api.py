@@ -16,6 +16,16 @@ VISUAL_LABEL=obj({'primary':{'type':'string','minLength':1,'maxLength':80},'seco
     'max_width':{'type':'number','exclusiveMinimum':0,'maximum':1},'size':{'type':'number','minimum':.6,'maximum':1.8},
     'on_light':B,'emphasis':B,'primary_color':{'type':'string','pattern':'^#[0-9a-fA-F]{6}$'},
     'secondary_color':{'type':'string','pattern':'^#[0-9a-fA-F]{6}$'},'animation':{'enum':['fade','reveal','none']}},['primary','x','y'])
+PRODUCTION_GRADE=obj({
+    'profile':{'enum':['neutral','dlog2','test','standard'],'description':'工作台新片必须为 neutral，保留已选 LUT；其他值仅用于已有导入计划。'},
+    'rgb_gains':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number','minimum':.5,'maximum':2}},
+    'midtone_delta':{'type':'number','minimum':-.2,'maximum':.2},
+    'brightness':{'type':'number','minimum':-.2,'maximum':.2},
+    'saturation':{'type':'number','minimum':0,'maximum':2},'denoise':B,
+    'stabilization':{'enum':['none','vidstab','subpixel'],'description':'none 关闭，vidstab 或 subpixel 启用支持的增稳方式。standard/full 不是合法选项。'}},
+    ['profile','rgb_gains','midtone_delta','saturation','stabilization'])
+PRODUCTION_CHANGE={**obj({'kind':{'enum':['label','labels','test_title','grade','redactions']},'id':S,'value':{}},['kind','id','value']),
+    'allOf':[{'if':{'properties':{'kind':{'const':'grade'}}},'then':{'properties':{'value':PRODUCTION_GRADE}}}]}
 TAKE=obj({'take_id':S,'sentence_id':S,'source_start':N,'source_end':N,'text':S,'gap_after':N,'intentional_repeat':B,'reason':S,'source_review_id':S},['take_id','sentence_id','source_start','source_end'])
 INSERT_FIELDS={'asset_id':S,'source_in':N,'duration':N,'product':S,'group':S,'gain_db':N}
 NARRATION_OPERATION={'oneOf':[
@@ -109,8 +119,8 @@ TOOLS=[
       {**REV,'folder':S,'reuse_bases':B,'dry_run':B},['project_id','expected_revision','folder']),
  tool('production_read','读取实际参与预览/完整导出的制作计划及过期检查，包含逐素材调色、连续增稳组、稳定标识和锁定音轨。',
       {**PID,'section':{'enum':['summary','scenes','assets','continuity_groups','dependencies']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
- tool('production_edit','原子修改已接入制作计划。工作台新片优先用 labels：id 为 scene_id，value 为完整标识数组，x/y 是0–1比例，start/end 为镜头内秒数；[] 删除。旧 label 为单组像素坐标标识，x/y 是1920×1080像素；null 删除。test_title 用 scene_id 和字符串。grade 用制作素材 id；新片 profile 必须为 neutral，含 rgb_gains/midtone_delta/brightness/saturation/denoise/stabilization。声音保持逐包沿用；修改后 run_job preview/render 真正输出。',
-      {**REV,'changes':{'type':'array','minItems':1,'maxItems':100,'items':obj({'kind':{'enum':['label','labels','test_title','grade','redactions']},'id':S,'value':{}},['kind','id','value'])},'dry_run':B},['project_id','expected_revision','changes']),
+ tool('production_edit','原子修改已接入制作计划。工作台新片优先用 labels：id 为 scene_id，value 为完整标识数组，x/y 是0–1比例，start/end 为镜头内秒数；[] 删除。旧 label 为单组像素坐标标识，x/y 是1920×1080像素；null 删除。test_title 用 scene_id 和字符串。grade 用制作素材 id；提交完整参数，必填 profile/rgb_gains/midtone_delta/saturation/stabilization，brightness/denoise可选。新片 profile=neutral；stabilization仅none/vidstab/subpixel。完整数值范围见value的grade规则，禁止猜standard/full等模式。声音保持逐包沿用；修改后 run_job preview/render 真正输出。',
+      {**REV,'changes':{'type':'array','minItems':1,'maxItems':100,'items':PRODUCTION_CHANGE},'dry_run':B},['project_id','expected_revision','changes']),
  tool('storyboard_read','长片优先next：一次最多8个真实未分配/失效单元，观察并保存后继续next，不反复读全篇。reuse测量已选原片区间的重复使用，发现大量重叠应找其他合适素材，不能凭通用特写猜型号。读取可续编的镜头清单。summary 显示缺口，units 分页给出口播/试听的精确时间，candidates 给指定 unit_id 的本地文字匹配候选及真实抽帧观察；候选排序不等于看懂画面。',
       {**PID,'section':{'enum':['summary','units','candidates','next','reuse']},'unit_id':S,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':50}},['project_id'],True),
  tool('storyboard_assign','按 unit_id 分批保存选片、素材入点与理由，不修改时间线或声音。允许不完整草案；can_apply 表示能否组装，不表示能否保存。reset=true 才清空过期/已应用草案。',
