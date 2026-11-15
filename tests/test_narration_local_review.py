@@ -83,8 +83,11 @@ def test_reviewed_take_requires_reason_and_full_coverage(voice,monkeypatch):
     p,_=voice;r=make_review(p,monkeypatch)
     t={'source_review_id':r['id'],'source_start':1.2,'source_end':1.9}
     with pytest.raises(ValueError,match='reason'):local.for_take(p,t,[])
-    t.update(reason='checked',source_start=.8)
-    with pytest.raises(ValueError,match='超出'):local.for_take(p,t,[])
+    t.update(reason='checked',source_start=.8,take_id='T75')
+    with pytest.raises(ValueError,match='超出') as caught:local.for_take(p,t,[])
+    assert 'T75' in str(caught.value) and r['id'] in str(caught.value)
+    assert '[0.800000, 1.900000]' in str(caught.value) and '[1.000000, 3.000000]' in str(caught.value)
+    assert '本批修改未保存' in str(caught.value)
 
 
 def test_invalid_recognition_and_changed_review_audio_are_rejected(voice,monkeypatch):

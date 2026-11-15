@@ -4,7 +4,7 @@ import json,re
 from difflib import SequenceMatcher
 from . import core,media,narration,narration_checks as checks
 
-VERSION='compiled-asr-v1'
+VERSION='compiled-asr-v2'
 SCOPE='重新解码精剪口播并用本机 large-v3 模型识别；文字差异只是待查线索，不代表漏字、重录或听感已确认。不会自动改字幕、选段或原始识别。试听插入在这份纯口播音轨中为静音，不验证试听内容。'
 
 
@@ -66,12 +66,17 @@ def verify(pid,task):
     if reused:
         task.update(3,'实际音轨未变，复用真实识别重新对照当前字幕与文稿')
         captions=cached['transcript'];duration=cached['duration'];engine=cached.get('engine',{})
+        recognition=cached.get('recognition',{'mode':'whole_file'})
+    elif p['voice_compilation']['duration']>60 and len(p['voice_compilation']['mapping'])>1:
+        from . import narration_windows
+        captions,duration,engine,recognition=narration_windows.recognize(p,task)
     else:
         task.update(3,'重新识别实际精剪口播音轨')
         captions,info=media.recognize_file(narration.audio_path(p),task);duration=info.duration;engine=dict(media.WHISPER_ENGINE)
+        recognition={'mode':'whole_file'}
     task.check();rows=findings(p,captions)
     if binding(core.get_project(pid))!=before:raise ValueError('复核期间音轨或文字依据改变，未保存过期结果')
-    report={'binding':before,'engine':engine,'created':core.now(),'duration':duration,'transcript':captions,'issues':rows,'recognition_reused':reused,
+    report={'binding':before,'engine':engine,'created':core.now(),'duration':duration,'transcript':captions,'issues':rows,'recognition_reused':reused,'recognition':recognition,
             'script_coverage':checks.coverage(p.get('script',''),captions),'scope':SCOPE}
     core.write_json(dest,report);task.update(99,'实际音轨识别完成；差异需逐处核对')
     return summary(p,report)|{'cached':False,'recognition_reused':reused}
@@ -86,6 +91,7 @@ def summary(p,report):
               for i,row in repeats[:8]]
     return {'project_id':p['id'],'revision':p['revision'],'available':True,'current':True,'binding':report['binding'],
             'created':report['created'],'engine':report.get('engine',{}),'duration':report['duration'],'transcript_count':len(report['transcript']),
+            'recognition':{k:v for k,v in report.get('recognition',{'mode':'whole_file'}).items() if k!='windows'},
             'difference_count':sum(x['kind']=='asr_text_difference' for x in rows),
             'repeat_candidate_count':len(repeats),'repeat_candidates':priority,
             'repeat_candidates_more':len(repeats)>8,

@@ -57,7 +57,10 @@ def for_take(p,take,default):
         raise ValueError('使用局部复核剪点必须说明 reason')
     report=load(p,rid)
     if take['source_start']<report['start']-.002 or take['source_end']>report['end']+.002:
-        raise ValueError('选段超出局部复核覆盖范围；请拆为不同选段')
+        raise ValueError(f"{take.get('take_id','未命名选段')} 选段超出局部复核覆盖范围："
+                         f"提交 [{take['source_start']:.6f}, {take['source_end']:.6f}] 秒；"
+                         f"复核 {rid} 仅覆盖 [{report['start']:.6f}, {report['end']:.6f}] 秒。"
+                         '请扩大原音复核范围，或拆为分别引用各自证据的选段；本批修改未保存。')
     return report['captions'],{'review_id':rid,'digest':narration.digest(report),'binding':report['binding']}
 
 
