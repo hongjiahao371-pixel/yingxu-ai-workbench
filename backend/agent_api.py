@@ -45,6 +45,7 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('agent_capabilities','查询 MCP 与内置 Agent 的工具、范围和推荐操作顺序。结果说明执行边界，不授予新的修改权限。',{'scope':{'enum':['inspect','labels','color','audio','full']}},read=True),
  tool('timeline_read','读取实际工程的分轨时间线。summary/scenes/captions/takes/listening/cues/exports 分页；旧导出不代表新修改已渲染。',{**PID,'section':{'enum':['summary','scenes','captions','takes','listening','cues','exports']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('review_context','按批注绑定的稳定镜头与选段编号读取当前返修位置和旧画面区域；映射丢失时不猜旧秒数。',{**PID,'issue_id':S},['project_id','issue_id'],True),
  tool('revision_diff','对比旧工程快照与当前工程，列出被修改的镜头、字段及可撤回版本。',{**PID,'from_revision':I,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id','from_revision'],True),
@@ -310,6 +311,9 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name=='agent_capabilities':
+        from .agent_capabilities import read
+        return read(args)
     if name in ('timeline_read','review_context','revision_diff'):
         from . import timeline_view
         return {'timeline_read':timeline_view.read,'review_context':timeline_view.repair_context,'revision_diff':timeline_view.diff}[name](args)

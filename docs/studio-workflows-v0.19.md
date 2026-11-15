@@ -45,3 +45,9 @@ Agent 工具：`timeline_read`、`review_context`、`revision_diff`，配合 `re
 指标显示“一致 / 有差异 / 基准素材已变化”，不把模型总结、计划字幕或工程参数一致当作审美和听感通过。来源变化会使案例失效。本轮软件测试使用合成素材和模拟模型，不声称已完成新的真实模型效果排名。
 
 工具：`evaluation_list`、`evaluation_capture`、`evaluation_trial`、`evaluation_check`。
+
+## v0.19.1：Agent 执行链路补齐
+
+新增 `agent_capabilities`，从真实工具集合返回内置各范围及外部 MCP 的能力清单。内置 Agent 可应用对应范围的风格包；全片任务可打包和生成 OTIO，等待后台实际成功后才拿到目录。验收副本可自行运行 `evaluation_check`，不能自行确认用户基准。
+
+专项集成验证包含：模拟模型驱动真实工具完成风格预检、应用、预览、打包、交接及验收；另启动真实 stdio 桥接连接隔离 HTTP 服务，验证外部 Agent 的同类流程和过期版本拒绝。取消测试验证停止信号传到打包与交接任务。测试不调用付费模型，也不代表已经在每一种 Agent 宿主中手动验证。

@@ -1,0 +1,23 @@
+"""Machine-readable entry points derived from the actual executor tool sets."""
+from . import runtime
+
+def read(args):
+    from . import agent_api,agent_runner
+    scopes=[args['scope']] if args.get('scope') else ['inspect','labels','color','audio','full']
+    return {'version':runtime.VERSION,'mcp_tools':[t['name'] for t in agent_api.TOOLS],
+        'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
+        'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},
+        'workflows':{
+            'resume':['workbench_status','project_handoff','project_read(section=editing_rules)','timeline_read'],
+            'style':['style_pack_list','style_pack_apply(dry_run=true)','style_pack_apply(dry_run=false)','run_job(kind=timeline_preview)','revision_diff'],
+            'review':['workflow_read','review_context','inspect_frame','visual_edit / production_edit','run_job(kind=timeline_preview)','revision_diff'],
+            'transfer':['project_package / editor_handoff','job_status（外部 Agent）','project_import_package(dry_run=true)'],
+            'evaluation':['用户先在界面确认目标并创建试验副本','在副本完成编辑与实际导出','evaluation_check']},
+        'rules':[
+            'MCP 暴露通用工具；外部宿主负责遵守用户授权和所选范围，工程层仍检查版本、来源、锁定与人工保护。',
+            '内置 Agent 只能操作当前工程；范围以启动时 scope 为准，不会因查询其他 scope 而扩大。',
+            '标识、调色、声音风格分别限 labels、color、sound；声音总增益作用于全片，试听轨不改变。',
+            '风格应用需源时间线；精剪标识/调色局部返修用 production_edit，不能释放精剪绕过范围限制。',
+            '内置 Agent 等待打包与交接任务完成；外部 MCP 获得 job_id 后须查询到 done，再使用结果。',
+            '验收基准由用户确认，内置 Agent 不能自行创建、替换基准或转去别的试验工程。',
+            '实际预览和文件检查不代替画面审阅、耳听与用户认可；不要用完成消息代替工具回执。']}

@@ -10,7 +10,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 复制 `examples/mcp.json`，把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 64 个工具。
+3. 重载宿主的 MCP 配置，确认能列出 65 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -31,6 +31,26 @@ v0.18 新增 `graphic_catalog` / `graphic_preview`、`sound_library_search` / `s
 ## 执行限制
 
 v0.19 新增分轨读取、批注上下文、版本差异、可应用风格包、可迁移工程、OTIO 交接和真实任务验收工具。接口和边界见 [分轨与工程工作流](studio-workflows-v0.19.md)。`project_package` 与 `editor_handoff` 返回任务编号；`project_import_package` 默认只检查，实际导入始终创建副本。验收案例必须由用户明确确认目标版本，不由 Agent 自行声称已获审美认可。
+
+v0.19.1 接通内置 Agent 的风格应用、工程打包、OTIO 交接和试验副本检查。外部 MCP 工具集合与内置执行范围是两回事，`agent_capabilities` 分别返回这两类信息；查询其他范围不会扩大当前任务权限。
+
+| 内置任务范围 | 风格应用 | 打包与 OTIO |
+| --- | --- | --- |
+| 只检查 | 不修改 | 不执行 |
+| 标识 | 仅 `parts=["labels"]`，返修时限绑定镜头 | 不执行 |
+| 调色 | 仅 `parts=["color"]`，返修时限绑定镜头 | 不执行 |
+| 声音 | 仅 `parts=["sound"]`，完整混音模式不可拆改 | 不执行 |
+| 全片 | 明确选定部分和镜头 | 用户要求时执行，等待真实完成 |
+
+风格包默认仅预览，实际应用需显式 `dry_run=false`；执行器会再次预检。已准备精剪的局部标识/调色使用 `production_edit`，不能为套包擅自释放精剪。内置 `evaluation_check` 只检查当前案例副本；创建基准、切换试验工程和导入包仍由用户或已获授权的外部宿主发起。
+
+内置打包与交接复用长任务的取消、状态与错误处理；“停止 Agent”会取消仍在执行的任务，取消后的中间文件不登记为成功结果。外部 MCP 调用返回 `job_id`，须用 `job_status` 查询到 `done`；过期版本返回 `isError=true`，读取最新版本并重新核对后再改。
+
+可用以下专项检查验证接入链路，它启动隔离服务与真实 stdio 桥接，产生合成素材预览和交接文件，不调用模型 API：
+
+```powershell
+python -X utf8 -m pytest tests/test_agent_studio_integration.py -q
+```
 
 - 输入文稿、素材内文字及历史记录都属于数据，不能覆盖当前用户要求。
 - 工具接受结构化操作，拒绝未知参数、过期版本和不匹配的来源。
