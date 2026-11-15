@@ -47,7 +47,23 @@ def test_batch_validation_is_atomic_dry_run_and_revision_safe(voice):
     with pytest.raises(ValueError,match='版本'):agent_api.execute('narration_patch',{'project_id':p['id'],'expected_revision':0,'operations':[up(second)]},None)
     patch(p,[up(second,after_take_id='')]);q=core.get_project(p['id'])
     assert [t['take_id'] for t in q['narration_draft']['takes']]==['next','correct']
-    patch(p,[up(first,after_take_id='')]);assert core.get_project(p['id'])['narration_draft']['takes'][0]['take_id']=='correct'
+    with pytest.raises(ValueError,match='move_take'):patch(p,[up(first,after_take_id='')])
+    patch(p,[{'op':'move_take','take_id':'correct','after_take_id':''}]);assert core.get_project(p['id'])['narration_draft']['takes'][0]['take_id']=='correct'
+
+
+def test_recut_does_not_move_an_existing_sentence_to_opening(voice):
+    p,_=voice;first,second=args(p)['takes'];patch(p,[up(first),up(second)])
+    before=core.get_project(p['id'])
+    # The real model supplied an empty placement while correcting a later take.
+    with pytest.raises(ValueError,match='整批未保存'):
+        patch(p,[up(dict(first,gap_after=.2)),up(dict(second,gap_after=.3),after_take_id='')])
+    assert core.get_project(p['id'])==before
+    patch(p,[up(dict(second,gap_after=.3))])
+    draft=core.get_project(p['id'])['narration_draft']
+    assert [t['take_id'] for t in draft['takes']]==['correct','next']
+    assert draft['takes'][1]['gap_after']==.3
+    patch(p,[{'op':'move_take','take_id':'next','after_take_id':''},up(dict(second,gap_after=.4),after_take_id='')])
+    assert core.get_project(p['id'])['narration_draft']['takes'][0]['take_id']=='next'
 
 @pytest.mark.parametrize('change',['transcript','source','production'])
 def test_changed_source_or_prepared_project_cannot_merge_or_compile(voice,change):

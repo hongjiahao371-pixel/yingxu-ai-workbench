@@ -288,6 +288,10 @@ def patch_plan(args):
                     take,evidence=take_from_source(op,caps,fp,signature);tid=take['take_id'];bindings[tid]=evidence
                 else:
                     take=copy.deepcopy(op['take']);tid=take['take_id'];bindings.pop(tid,None)
+                if tid in ids and 'after_take_id' in op:
+                    previous=ids[ids.index(tid)-1] if ids.index(tid)>0 else ''
+                    if op['after_take_id']!=previous:
+                        raise ValueError(f'更新既有选段 {tid} 不能同时改变顺序；当前前一句为 {previous or "（片头）"}。upsert_take 修改剪点请省略 after_take_id；upsert_source_take 请沿用当前前一句。确需移动请单独使用 move_take，再修改选段。整批未保存。')
                 if tid in ids:takes[ids.index(tid)]=take
                 else:takes.append(take)
                 if 'after_take_id' in op:

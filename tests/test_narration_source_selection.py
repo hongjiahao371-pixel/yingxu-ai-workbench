@@ -69,3 +69,14 @@ def test_insertion_requires_position_and_reports_source_jump(voice):
     jumps=[w for w in r['warnings'] if w['code']=='source_order_reversal']
     assert jumps[0]['previous_take_id']=='late' and jumps[0]['take_id']=='good'
     q=core.get_project(p['id']);assert [t['take_id'] for t in q['narration_draft']['takes']]==['late','good']
+
+
+def test_source_take_replacement_requires_current_position(voice):
+    import copy
+    p,_=voice
+    execute(request(p,[op(ids=('c00002',),take_id='late',sentence_id='late'),op(after_take_id='late')]))
+    before=copy.deepcopy(core.get_project(p['id']))
+    with pytest.raises(ValueError,match='move_take'):execute(request(p,[op(after_take_id='')]))
+    assert core.get_project(p['id'])==before
+    execute(request(p,[op(after_take_id='late',reason='保持顺序复核原句')]))
+    assert [t['take_id'] for t in core.get_project(p['id'])['narration_draft']['takes']]==['late','good']
