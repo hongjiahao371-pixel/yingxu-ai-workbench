@@ -94,6 +94,17 @@ def test_invalid_segments(p,change):
     assert core.get_project(p['id'])['revision']==0
 
 
+def test_music_length_error_identifies_failed_segment_and_preserves_saved_plan(p):
+    call('sound_plan',plan(p));saved=core.get_project(p['id'])
+    invalid=plan(saved);invalid['music']['segments'][1]['source_in']=15
+    with pytest.raises(ValueError,match='长度不足') as caught:call('sound_plan',invalid)
+    message=str(caught.value)
+    assert '配乐片段 2' in message and 'musicB' in message
+    assert '需要 3.000 秒' in message and '入点 15.000 秒' in message
+    assert '剩余 1.000 秒' in message and '本批声音方案未保存' in message
+    assert core.get_project(p['id'])==saved
+
+
 def test_cue_tail_cannot_enter_listening(p):
     for key,offset in [('a',2.95),('listen',0),('listen',9.99)]:
         with pytest.raises(ValueError,match='试听'):call('sound_plan',plan(p,cues=[{'scene_id':key,'offset':offset,'type':'chime','gain_db':-12}]))

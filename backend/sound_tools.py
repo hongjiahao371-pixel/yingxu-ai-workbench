@@ -14,10 +14,11 @@ def music_segments(p,items):
     if not isinstance(items,list) or len(items)>100:raise ValueError('配乐片段最多 100 项')
     duration=sum(s['frames'] for s in p['scenes'])/p['fps'];assets={a['id']:a for a in p['assets']}
     rows=[];bindings={}
-    for item in items:
+    for index,item in enumerate(items):
         if not isinstance(item,dict) or set(item)-{'asset_id','start','end','source_in','gain_db','fade_in','fade_out'}:raise ValueError('配乐条目字段无效')
         a=assets.get(item.get('asset_id'))
-        if not a or a['kind'] not in ('audio','video') or not Path(a['path']).is_file():raise ValueError('配乐需要本工程已扫描的真实音频素材')
+        if not a or a['kind'] not in ('audio','video') or not Path(a['path']).is_file():
+            raise ValueError(f"配乐片段 {index+1}，素材 {item.get('asset_id','未指定')}：配乐需要本工程已扫描的真实音频素材；本批声音方案未保存")
         values={k:item.get(k,d) for k,d in [('start',None),('end',None),('source_in',0),('gain_db',0),('fade_in',.3),('fade_out',.3)]}
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in values.values()):raise ValueError('配乐时间、增益和淡入淡出必须是有限数字')
         lo,hi=values['start'],values['end'];length=hi-lo
@@ -25,7 +26,13 @@ def music_segments(p,items):
         if not -60<=values['gain_db']<=0:raise ValueError('单段配乐增益需在 -60..0 dB；总增益另用 music_db')
         if any(not 0<=values[k]<=5 for k in ('fade_in','fade_out')) or values['fade_in']+values['fade_out']>length:raise ValueError('配乐淡入淡出超过片段长度')
         info=media.probe(a['path'])
-        if not info.get('has_audio') or values['source_in']+length>info['duration']+.001:raise ValueError('配乐没有音轨或真实音轨长度不足；不会自动循环补齐')
+        context=f"配乐片段 {index+1}，素材 {a.get('name',a['id'])} [{a['id']}]"
+        if not info.get('has_audio'):raise ValueError(context+' 没有音轨；本批声音方案未保存')
+        if values['source_in']+length>info['duration']+.001:
+            remaining=max(0,info['duration']-values['source_in'])
+            raise ValueError(f"{context} 长度不足：成片区间 [{lo:.3f}, {hi:.3f}] 秒需要 {length:.3f} 秒；"
+                             f"素材入点 {values['source_in']:.3f} 秒，实际全长 {info['duration']:.3f} 秒，剩余 {remaining:.3f} 秒。"
+                             '请缩短本段或选择足够长的音频；不会自动循环补齐，本批声音方案未保存。')
         row={'asset_id':a['id'],**{k:float(v) for k,v in values.items()}}
         rows.append(row);bindings[a['id']]=core.fingerprint(a['path'])
     rows.sort(key=lambda x:x['start'])
