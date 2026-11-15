@@ -1,6 +1,6 @@
 """One-model continuation from actual unfinished production state, not a completion claim.
 
-Only full, explicitly unlimited delivery runs qualify. A model that repeatedly
+Only full runs with an explicit export target or unlimited delivery qualify. A model that repeatedly
 summarizes without advancing remains reviewable instead of spending forever.
 No calls are replayed, and no network/service failure is retried here.
 """
@@ -8,8 +8,9 @@ from . import core
 
 
 def nudge(run, project, workflow):
-    if (run.get('scope')!='full' or run.get('request_limit') is not None
-            or not run.get('delivery_directory')
+    export_target=run.get('completion_target')=='export'
+    if (run.get('scope')!='full'
+            or (not export_target and (run.get('request_limit') is not None or not run.get('delivery_directory')))
             or workflow.get('stage') not in ('editing','ready_to_render')
             or not workflow.get('next_steps')):
         return None

@@ -207,7 +207,7 @@ def checkpoint(r):
     r['requirements_read']=sorted(read_indices)
     r['requirements_pending']=[x['index'] for x in rows if x['index'] not in read_indices]
     fact={'kind':'local_checkpoint','run_id':r['id'],'project_id':r['project_id'],'original_goal':r['instruction'],
-        'scope':r['scope'],'delivery_directory':r.get('delivery_directory',''),'actual_state':current,'requests_used':r['requests'],'request_limit':r['request_limit'],
+        'scope':r['scope'],'delivery_directory':r.get('delivery_directory',''),'completion_target':r.get('completion_target','review'),'actual_state':current,'requests_used':r['requests'],'request_limit':r['request_limit'],
         'current_assets':[{k:a.get(k) for k in ('id','name','kind','duration','excluded')} for a in project['assets'][:16]],
         'asset_count':len(project['assets']),
         'asset_id_rule':'以上编号来自当前工程，必须原样使用，不得缩写或臆造。更多素材优先用 project_read(section=asset_overview,query=关键词) 查询，按next_offset分页；完整详情按item.index单项读assets；修改前仍需读取当前版本。',

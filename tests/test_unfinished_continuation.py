@@ -71,3 +71,48 @@ def test_resume_explicit_feedback_clears_previous_stall(project,monkeypatch,tmp_
     r=wait(start(project,**run_options(tmp_path))['id']);assert r['requests']==3
     r=wait(ar.resume(r['id'],{'instruction':'新的信息，请继续核对'},start_job)['id'])
     assert r['requests']==6 and r['request_limit'] is None
+
+
+def test_export_target_continues_without_delivery_directory_and_renders(project,monkeypatch):
+    from pathlib import Path
+    replies=[{'content':'已经完成阶段检查，下一步导出。'},
+             response('run_job',{'project_id':project['id'],'kind':'render'}),
+             {'content':'完整导出结束，画面声音仍需检查。'}]
+    monkeypatch.setattr(ar,'request_model',lambda *args:(replies.pop(0),{}))
+    r=wait(start(project,scope='full',completion_target='export',request_limit=None)['id'])
+    assert r['requests']==3 and r['status']=='review'
+    assert r['completion_target']=='export' and not r['delivery_directory']
+    q=core.get_project(project['id'])
+    assert q['exports'] and Path(q['exports'][-1]['path']).is_file()
+    assert r['workflow']['latest_export'] and not r['workflow']['deliveries']
+    assert sum(e['kind']=='unfinished_continue' for e in r['events'])==1
+
+
+def test_export_target_respects_finite_budget_and_persists_on_resume(project,monkeypatch):
+    monkeypatch.setattr(ar,'request_model',lambda *args:({'content':'阶段汇报'},{}))
+    r=wait(start(project,scope='full',completion_target='export',request_limit=2)['id'])
+    assert r['status']=='budget' and r['requests']==2
+    r=wait(ar.resume(r['id'],{'request_limit':None},start_job)['id'])
+    assert r['completion_target']=='export' and r['requests']==5 and r['continuation_stalled']
+
+
+def test_full_task_default_does_not_force_export(project,monkeypatch):
+    monkeypatch.setattr(ar,'request_model',lambda *args:({'content':'按要求检查完成'},{}))
+    r=wait(start(project,scope='full',request_limit=None)['id'])
+    assert r['completion_target']=='review' and r['requests']==1 and not core.get_project(project['id'])['exports']
+    r=wait(ar.resume(r['id'],{'completion_target':'export','request_limit':None},start_job)['id'])
+    assert r['completion_target']=='export' and r['requests']==4
+    r=wait(ar.resume(r['id'],{'completion_target':'review'},start_job)['id'])
+    assert r['completion_target']=='review' and r['requests']==5
+
+
+@pytest.mark.parametrize('scope',['inspect','labels','audio','color'])
+def test_export_target_cannot_expand_narrow_scope(project,scope):
+    with pytest.raises(ValueError,match='完整剪辑范围'):
+        start(project,scope=scope,completion_target='export')
+
+
+@pytest.mark.parametrize('value',['finish_everything',None,True,{}])
+def test_export_target_rejects_unknown_value(project,value):
+    with pytest.raises(ValueError,match='完成目标'):
+        start(project,scope='full',completion_target=value)
