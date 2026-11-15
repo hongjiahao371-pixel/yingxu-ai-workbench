@@ -31,6 +31,11 @@ def test_actual_compiled_path_used_no_caption_or_source_mutation(compiled,monkey
     monkeypatch.setattr(media,'recognize_file',recognizer)
     result=verify.verify(p['id'],Task())
     assert result['difference_count'] and result['repeat_candidate_count']==1 and len(calls)==1
+    assert result['repeat_candidates'][0]['text']=='后面这一句'
+    detail=verify.read({'project_id':p['id'],'section':'verification_issues',
+                        'offset':result['repeat_candidates'][0]['issue_index'],'limit':1})
+    assert detail['items'][0]['kind']=='asr_repeat_candidate'
+    assert not result['repeat_candidates_more'] and result['next_repeat_page'] is None
     assert core.get_project(p['id'])==p
     page=agent_api.execute('narration_read',{'project_id':p['id'],'section':'verification_issues','limit':1},None)
     assert page['next_offset']==1 and page['items'][0]['expected_text']=='bt'
@@ -40,6 +45,27 @@ def test_actual_compiled_path_used_no_caption_or_source_mutation(compiled,monkey
     assert transcript['items']==recognized
     script=verify.read({'project_id':p['id'],'section':'verification_script'})
     assert any(i['status']=='text_not_matched' for i in script['items'])
+
+
+def test_repeat_summary_stays_visible_after_many_spelling_differences():
+    rows=[{'kind':'asr_text_difference'} for _ in range(121)]
+    rows += [dict(kind='asr_repeat_candidate',text=f'重复句{i}',start=i,end=i+1) for i in range(10)]
+    report=dict(script_coverage=[],issues=rows,binding={},created='now',duration=20,transcript=[])
+    original=copy.deepcopy(report)
+    result=verify.summary({'id':'p','revision':8},report)
+    assert result['difference_count']==121 and result['repeat_candidate_count']==10
+    assert len(result['repeat_candidates'])==8 and result['repeat_candidates'][0]['issue_index']==121
+    assert result['repeat_candidates_more']
+    assert result['next_repeat_page']==dict(section='verification_issues',offset=129,limit=8)
+    assert report==original  # Reporting cannot alter sound or suppress findings.
+
+
+def test_no_repeat_summary_is_explicit_and_not_a_quality_claim():
+    report=dict(script_coverage=[],issues=[],binding={},created='now',duration=20,transcript=[])
+    result=verify.summary({'id':'p','revision':8},report)
+    assert result['repeat_candidates']==[] and result['repeat_candidate_count']==0
+    assert result['next_repeat_page'] is None
+    assert 'approved' not in result and '不代表' in result['scope']
 
 def test_basis_change_and_change_during_job_invalidate(compiled,monkeypatch):
     p=compiled

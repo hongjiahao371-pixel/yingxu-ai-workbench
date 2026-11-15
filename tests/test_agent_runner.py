@@ -65,6 +65,28 @@ def test_budget_resume_does_not_repeat_tools(project,monkeypatch):
     r=wait(ar.resume(r['id'],{'additional_requests':1},start_job)['id'])
     assert r['requests']==2 and r['status']=='review' and core.get_project(p['id'])['revision']==1
 
+
+def test_resume_cannot_present_a_previous_summary_as_current(project,monkeypatch):
+    old='上一轮阶段结果，仅属于原检查点。'
+    monkeypatch.setattr(ar,'request_model',lambda *a:({'content':old},{}))
+    r=wait(start(project)['id'])
+    assert r['summary']==old and r['workflow']
+    entered=threading.Event();release=threading.Event()
+    def failure(*a):
+        entered.set();release.wait(5)
+        raise ValueError('本轮请求失败')
+    monkeypatch.setattr(ar,'request_model',failure)
+    try:
+        running=ar.resume(r['id'],{'additional_requests':1},start_job)
+        assert entered.wait(3)
+        for key in ('summary','check','workflow','final_revision'):
+            assert key not in running and key not in ar.public(ar.read(r['id']))
+    finally:release.set()
+    failed=wait(r['id'])
+    assert failed['status']=='error' and 'summary' not in failed
+    assert failed['workflow']['revision']==project['revision']
+    assert any(m.get('content')==old for m in failed['messages'])
+
 def test_stop_during_request_blocks_pending_edit_and_manual_edits(project,monkeypatch):
     p=project;entered=threading.Event();release=threading.Event()
     def model(*a):

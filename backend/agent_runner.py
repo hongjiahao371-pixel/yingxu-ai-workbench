@@ -361,6 +361,9 @@ def worker(rid,job_runner,stop):
 def launch(r,job_runner):
     with RUN_LOCK,core.TASK_LOCK:
         core.ensure_idle(r['project_id'])
+        # Past summaries remain in the message journal, but must not appear as
+        # this attempt's result if a resumed request fails before summarizing.
+        for key in ('summary','check','workflow','final_revision'):r.pop(key,None)
         stop=threading.Event();ACTIVE[r['id']]=stop;core.AGENT_PROJECTS[r['project_id']]=r['id']
         r['status']='running';r['message']='Agent 正在执行';save(r)
         threading.Thread(target=worker,args=(r['id'],job_runner,stop),daemon=True).start()

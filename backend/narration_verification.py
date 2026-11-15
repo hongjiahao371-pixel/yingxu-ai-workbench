@@ -79,10 +79,18 @@ def verify(pid,task):
 
 def summary(p,report):
     lines=report['script_coverage'];rows=report['issues']
+    repeats=[(i,x) for i,x in enumerate(rows) if x['kind']=='asr_repeat_candidate']
+    # Keep likely retakes visible even when hundreds of ordinary ASR spelling
+    # differences precede them. These remain candidates, never automatic cuts.
+    priority=[{k:row[k] for k in ('text','start','end')}|{'issue_index':i}
+              for i,row in repeats[:8]]
     return {'project_id':p['id'],'revision':p['revision'],'available':True,'current':True,'binding':report['binding'],
             'created':report['created'],'engine':report.get('engine',{}),'duration':report['duration'],'transcript_count':len(report['transcript']),
             'difference_count':sum(x['kind']=='asr_text_difference' for x in rows),
-            'repeat_candidate_count':sum(x['kind']=='asr_repeat_candidate' for x in rows),
+            'repeat_candidate_count':len(repeats),'repeat_candidates':priority,
+            'repeat_candidates_more':len(repeats)>8,
+            'repeat_review_note':'优先核对这些实际编译音轨的重复识别候选，不要用原始选段audit代替。按issue_index读取verification_issues可取源片映射；候选可能是识别错误或有意重复，不自动删除。',
+            'next_repeat_page':({'section':'verification_issues','offset':repeats[8][0],'limit':8} if len(repeats)>8 else None),
             'script_lines':len(lines),'script_text_to_check':sum(x['status']=='text_not_matched' for x in lines),
             'scope':SCOPE}
 

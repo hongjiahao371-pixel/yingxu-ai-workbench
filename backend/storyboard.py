@@ -186,7 +186,10 @@ def validate_assignment(p,unit,row,assets,check_fingerprint=False):
     if check_fingerprint and row.get('fingerprint')!=fp: raise ValueError('选段保存后原素材已变化，请重新选择')
     start=row.get('source_in')
     if isinstance(start,bool) or not isinstance(start,(int,float)) or not math.isfinite(start) or start<0: raise ValueError('素材入点必须是非负秒数')
-    if a['kind'] in ('video','graphic') and unit['frames']>media.available_video_frames(a,start,p['fps']): raise ValueError('选段超出素材可用帧数；不使用循环、变速或定格补足')
+    if a['kind'] in ('video','graphic'):
+        available=media.available_video_frames(a,start,p['fps'])
+        if unit['frames']>available:
+            raise ValueError(f'选段超出素材可用帧数：入点 {start:.3f}s，需要 {unit["frames"]} 帧，剩余 {available} 帧（输出 {p["fps"]} fps）；不使用循环、变速或定格补足')
     if a['kind']=='image' and start!=0: raise ValueError('图片入点应为 0')
     reason=row.get('reason','')
     if not isinstance(reason,str) or not 2<=len(reason.strip())<=1000: raise ValueError('请写明选用理由（2–1000 字）')
@@ -215,7 +218,10 @@ def save_plan(args):
             ident=row['unit_id']
             if ident not in lookup: raise ValueError('镜头单元不存在')
             if ident in seen: raise ValueError('同一镜头单元不能重复分配')
-            seen.add(ident); fp=validate_assignment(p,lookup[ident],row,assets)
+            seen.add(ident)
+            try:fp=validate_assignment(p,lookup[ident],row,assets)
+            except ValueError as exc:
+                raise ValueError(f'镜头 {ident}，素材 {str(row.get("asset_id",""))[:80]}：{exc}。本批分镜未保存。') from None
             draft['assignments'][ident]={k:row[k] for k in ('asset_id','source_in','reason')}
             draft['assignments'][ident]['fingerprint']=fp
         for ident in args.get('remove',[]):

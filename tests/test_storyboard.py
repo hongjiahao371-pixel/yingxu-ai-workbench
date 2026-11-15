@@ -91,6 +91,12 @@ def test_short_source_bad_inpoint_and_locked_scene_blocked(project):
     assert sb.candidates(p,u)[0]['source_in']==1
     for start in (2,-1,float('nan'),True):
         with pytest.raises(ValueError):assign(p,[assignment('u0001',start=start)])
+    with pytest.raises(ValueError) as failed:
+        assign(p,[assignment('u0001','b'),assignment('u0002','a',start=2)])
+    assert '镜头 u0002，素材 a' in str(failed.value)
+    assert '需要 90 帧，剩余 60 帧' in str(failed.value)
+    assert '本批分镜未保存' in str(failed.value)
+    assert core.get_project(p['id'])==p
     assign(p,[assignment('u0001',start=1),assignment('u0002','b')]);q=core.get_project(p['id'])
     q['scenes']=[make_scene({'frames':180,'text':''},'b',locked=True)];core.save_project(q)
     with pytest.raises(ValueError):apply(q,replace_existing=True)
