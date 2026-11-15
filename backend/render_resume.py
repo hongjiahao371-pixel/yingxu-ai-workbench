@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json
 from pathlib import Path
-from . import core, production as pr, runtime
+from . import core, production as pr, runtime, render_engine
 
 VERSION=1
 
@@ -11,7 +11,7 @@ def key(plan,scene,lo,hi,base_hash):
         'base_sha256':base_hash,'scene_count':len(plan['scenes']),
         'captions':plan['captions'],'suppression':plan.get('caption_suppression',[]),
         'style':plan.get('label_style'),'caption_size':plan.get('caption_size',42),
-        'dependencies':plan['dependencies'],'encoding':'1080p30-nvenc-p5-cq18-bt709-v1'})
+        'dependencies':plan['dependencies'],'encoding':render_engine.profile()})
 
 def chunk(folder,identity,frames,produce,verify,task):
     folder=Path(folder)/identity;folder.mkdir(parents=True,exist_ok=True)

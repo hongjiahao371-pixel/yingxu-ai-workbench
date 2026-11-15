@@ -61,6 +61,10 @@ async def local_only(request:Request,call_next):
 async def value_error(request,e):return JSONResponse({'detail':str(e)},400)
 @app.get('/api/health')
 def health():return {'ok':True,'app':'yingxu-workbench',**runtime.status()}
+@app.get('/api/render-engine')
+def render_engine_status(refresh:bool=False):
+    from .render_engine import status
+    return status({'refresh':refresh})
 @app.get('/api/bootstrap')
 def bootstrap():
     return {'runtime':runtime.status(),'projects':[{'id':p['id'],'name':p['name'],'status':p['status'],'updated':p['updated'],'asset_count':len(p['assets']),'scene_count':len(p['scenes'])} for p in list_projects()],'provider':provider_config(),'system':{'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'concat_installed':bool(concat_bridge.binary()),'concat_path':concat_bridge.binary(),'data_dir':str(DATA),'platform':'Windows'},'jobs':job_list()}

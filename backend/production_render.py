@@ -6,7 +6,7 @@ from fractions import Fraction
 from collections import Counter
 import cv2,numpy as np
 from scipy.ndimage import gaussian_filter1d
-from . import core,media,production as pr,production_graphics as graphics,runtime
+from . import core,media,production as pr,production_graphics as graphics,runtime,render_engine
 
 def sources(m):
     groups={g['id']:g for g in m.get('continuity_groups',[])};result={}
@@ -27,6 +27,7 @@ def base_key(m,s):
     if 'fit' in s:data['fit']=s['fit']
     if a.get('kind')=='image':data['still_compositor']=1
     data['renderer_build']=runtime.BUILD_ID
+    data['encoding']=render_engine.profile(18 if a.get('kind')=='graphic' else 15)
     return pr.digest(data)
 
 def verify_clip(path,n):
@@ -62,8 +63,9 @@ def grade_filter(g,lut):
 
 COLOR=['-color_range','tv','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-bsf:v','h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1','-video_track_timescale','15360']
 
+@render_engine.render_session
 def pipe_frames(out,frames,n,task,fmt='rgb24',quality=18):
-    args=['ffmpeg','-hide_banner','-v','error','-y','-threads','2','-filter_threads','2','-f','rawvideo','-pixel_format',fmt,'-video_size','1920x1080','-framerate','30','-i','pipe:0','-an','-frames:v',str(n),'-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','h264_nvenc','-preset','p5','-cq',str(quality),'-b:v','0','-g','60','-pix_fmt','yuv420p',*COLOR,'-movflags','+faststart',str(out)]
+    args=['ffmpeg','-hide_banner','-v','error','-y','-threads','2','-filter_threads','2','-f','rawvideo','-pixel_format',fmt,'-video_size','1920x1080','-framerate','30','-i','pipe:0','-an','-frames:v',str(n),'-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',*render_engine.arguments(quality),'-g','60','-pix_fmt','yuv420p',*COLOR,'-movflags','+faststart',str(out)]
     with out.with_suffix('.log').open('wb') as log:
         proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=log,creationflags=media.FLAGS);task.process=proc;count=0
         try:
@@ -74,7 +76,9 @@ def pipe_frames(out,frames,n,task,fmt='rgb24',quality=18):
         except BaseException:
             proc.kill();proc.wait();raise
         finally:
-            if not proc.stdin.closed:proc.stdin.close()
+            try:
+                if not proc.stdin.closed:proc.stdin.close()
+            except OSError:pass
             if task.process is proc:task.process=None
 
 def subpixel(src,out,task):
@@ -107,6 +111,7 @@ def subpixel(src,out,task):
         finally:cap.release()
     pipe_frames(out,frames(),n,task,'bgr24',15)
 
+@render_engine.render_session
 def make_base(m,s,folder,task):
     key=base_key(m,s);cache=folder/key;cache.mkdir(parents=True,exist_ok=True);out=cache/'base.mp4';receipt=cache/'verified.json';n=s['end_frame']-s['start_frame']
     if out.exists() and receipt.exists():
@@ -123,7 +128,7 @@ def make_base(m,s,folder,task):
         pipe_frames(tmp,(renderer.frame(first+i) for i in range(n)),n,task)
         verify_clip(tmp,n);task.check();tmp.replace(out);core.write_json(receipt,{'key':key,'sha256':pr.sha(out),'frames':n})
         return out,'built_from_graphic'
-    src=['-hwaccel','cuda','-ss',str(s['source_in']),'-i',a['path']]
+    src=['-ss',str(s['source_in']),'-i',a['path']]
     if a.get('kind')=='image':
         # Dropping an alpha channel in FFmpeg reveals RGB stored in fully
         # transparent pixels. Flatten explicitly against the video matte.
@@ -142,11 +147,12 @@ def make_base(m,s,folder,task):
         media.run(prefix+src+['-vf',vf+f",vidstabdetect=shakiness=5:accuracy=12:stepsize=8:mincontrast=0.07:result='{trf}'",'-frames:v',str(n),'-an','-f','null','-'],task,1800)
         vf+=f",vidstabtransform=input='{trf}':smoothing=24:optalgo=gauss:maxshift=90:maxangle=0.035:crop=black:optzoom=1:zoom=1.5:interpol=bicubic"
     vf+=','+grade_filter(a['grade'],a.get('lut') or m.get('lut'))+',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'
-    media.run(prefix+src+['-vf',vf,'-frames:v',str(n),'-an','-c:v','h264_nvenc','-preset','p5','-cq','15','-b:v','0','-pix_fmt','yuv420p','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-video_track_timescale','15360',raw if mode=='subpixel' else tmp],task,1800)
+    media.run(prefix+src+['-vf',vf,'-frames:v',str(n),'-an',*render_engine.arguments(15),'-pix_fmt','yuv420p','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-video_track_timescale','15360',raw if mode=='subpixel' else tmp],task,1800)
     if mode=='subpixel':subpixel(raw,tmp,task)
     verify_clip(tmp,n);task.check();tmp.replace(out);core.write_json(receipt,{'key':key,'sha256':pr.sha(out),'frames':n})
     return out,'built_from_source'
 
+@render_engine.render_session
 def render(pid,task,start=0,seconds=None,rebuild_bases=False):
     p=core.get_project(pid);check=pr.status(p,True)
     if p.get('suspended_sound_design'):raise ValueError('声音方案仍在暂存，请先恢复或明确替换声音方案后再导出')
@@ -197,8 +203,8 @@ def render(pid,task,start=0,seconds=None,rebuild_bases=False):
     if pr.dependency_check(m):raise ValueError('导出过程中制作依赖发生变化，结果未登记')
     task.check();latest=core.get_project(pid)
     if latest['revision']!=p['revision']:raise ValueError('导出过程中项目版本变化，结果未登记')
-    report={'engine':pr.ENGINE,'renderer_build':runtime.BUILD_ID,'rendered_from_revision':p['revision'],'plan_digest':p['production']['plan_digest'],'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'records':records,'limits':'自动技术检查与真实抽帧；不代表完整耳听或审美验收','sha256':pr.sha(out)}
+    report={'encoding':render_engine.profile(),'engine':pr.ENGINE,'renderer_build':runtime.BUILD_ID,'rendered_from_revision':p['revision'],'plan_digest':p['production']['plan_digest'],'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'records':records,'limits':'自动技术检查与真实抽帧；不代表完整耳听或审美验收','sha256':pr.sha(out)}
     core.write_json(folder/'production.json',m);core.write_json(folder/'quality.json',report)
     entry={'id':eid,'path':str(out),'name':name,'created':core.now(),'revision':p['revision'],'kind':'片段预览' if seconds is not None else '完整成片','start':lo/30,'duration':(hi-lo)/30,'engine':pr.ENGINE,'quality':str(folder/'quality.json'),'sha256':report['sha256'],
-        'checks':{'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'composition_reused':sum(r['composition_reused'] for r in records),'composition_total':len(records),'base_sources':dict(Counter(r['base_origin'] for r in records))}}
+        'checks':{'video_encoder':render_engine.selected()['codec'],'frames':hi-lo,'full_decode':True,'audio_bitstream_identical':audio_equal,'composition_reused':sum(r['composition_reused'] for r in records),'composition_total':len(records),'base_sources':dict(Counter(r['base_origin'] for r in records))}}
     latest['exports'].append(entry);latest['status']='精剪预览已生成' if seconds is not None else '精剪成片已导出';core.save_project(latest);return entry

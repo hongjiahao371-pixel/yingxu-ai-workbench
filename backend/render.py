@@ -6,19 +6,17 @@ from PIL import Image,ImageDraw,ImageFont
 from .core import *
 from .media import run,probe,validate_plan,srt_text,FLAGS
 from .reference import style_settings
-from . import editorial,runtime
+from . import editorial,runtime,render_engine
 
 FONT=Path('C:/Windows/Fonts/msyhbd.ttc')
 ENCODERS=None
 def encoder():
-    global ENCODERS
-    if ENCODERS is None:
-        try:ENCODERS='h264_nvenc' if b'h264_nvenc' in run(['ffmpeg','-hide_banner','-encoders']) and shutil.which('nvidia-smi') else 'libx264'
-        except Exception:ENCODERS='libx264'
-    return ['-c:v','h264_nvenc','-preset','p5','-cq','18','-b:v','0'] if ENCODERS=='h264_nvenc' else ['-c:v','libx264','-preset','fast','-crf','18']
+    return render_engine.arguments(codec=ENCODERS)
+
+@render_engine.render_session
 def scene_cache(p,s,task):
     a=next(a for a in p['assets'] if a['id']==s['asset_id'])
-    key=hashlib.sha256(dump({'asset':fingerprint(a['path']),'in':s['source_in'],'frames':s['frames'],'fps':p['fps'],'w':p['width'],'h':p['height'],'lut':a.get('lut'),'lut_fp':fingerprint(a['lut']) if a.get('lut') else '', 'denoise':s.get('denoise'),'stabilize':s.get('stabilize'),'exposure':s.get('exposure',0),'saturation':s.get('saturation',1)}).encode()).hexdigest()[:24]
+    key=hashlib.sha256(dump({'asset':fingerprint(a['path']),'in':s['source_in'],'frames':s['frames'],'fps':p['fps'],'w':p['width'],'h':p['height'],'lut':a.get('lut'),'lut_fp':fingerprint(a['lut']) if a.get('lut') else '', 'denoise':s.get('denoise'),'stabilize':s.get('stabilize'),'exposure':s.get('exposure',0),'saturation':s.get('saturation',1),'encoding':encoder()}).encode()).hexdigest()[:24]
     folder=project_dir(p['id'])/'cache'/key;folder.mkdir(parents=True,exist_ok=True);out=folder/'clip.mp4'
     if out.exists():return out
     vf=[]
@@ -52,12 +50,13 @@ def pixelate(frame,quad,block):
     mask=np.zeros(frame.shape[:2],np.uint8);cv2.fillConvexPoly(mask,np.round(q).astype(np.int32),255)
     out=frame.copy();sub=out[y0:y1,x0:x1];sub[mask[y0:y1,x0:x1]>0]=m[mask[y0:y1,x0:x1]>0];return out
 
+@render_engine.render_session
 def editorial_scene_cache(p,s,task):
     """Bake supported overlays for Concat; original structured labels stay in JSON."""
     base=scene_cache(p,s,task)
     layers=editorial.label_layers(p,s)
     if not layers:return base
-    key=hashlib.sha256(dump({'base':fingerprint(base),'labels':s.get('labels'),'title':s.get('title'),'profile':p.get('editing_profile'),'style':editorial.style_for(p),'engine':'type-v1'}).encode()).hexdigest()[:24]
+    key=hashlib.sha256(dump({'base':fingerprint(base),'labels':s.get('labels'),'title':s.get('title'),'profile':p.get('editing_profile'),'style':editorial.style_for(p),'engine':'type-v1','encoding':encoder()}).encode()).hexdigest()[:24]
     folder=project_dir(p['id'])/'cache'/key;folder.mkdir(exist_ok=True)
     output=folder/'typed.mp4'
     if output.exists():return output
@@ -191,6 +190,7 @@ def title_overlay(im,label,font,local,duration,tuning):
     layer=Image.new('RGBA',im.size);layer.alpha_composite(badge,(left,top))
     return Image.alpha_composite(im.convert('RGBA'),layer).convert('RGB')
 
+@render_engine.render_session
 def render_project(pid,task,start=0,seconds=None,rebuild_bases=False):
     if get_project(pid).get('suspended_sound_design'):raise ValueError('声音方案仍在暂存，请先恢复或明确替换声音方案后再导出')
     if get_project(pid).get('production'):
@@ -268,7 +268,7 @@ def render_project(pid,task,start=0,seconds=None,rebuild_bases=False):
     (folder/'captions.srt').write_text(srt_text(p['captions']),encoding='utf8')
     write_json(folder/'timeline.json',p)
     with out.open('rb') as f:checksum=hashlib.file_digest(f,'sha256').hexdigest()
-    write_json(folder/'quality.json',{'frames':rendered,'duration':meta['duration'],'full_decode':True,'speed':1,'issues':issues,'rendered_from_revision':p['revision'],'renderer_build':runtime.BUILD_ID,'audio_mode':p['audio_mode'],'sha256':checksum})
+    write_json(folder/'quality.json',{'encoding':encoder(),'frames':rendered,'duration':meta['duration'],'full_decode':True,'speed':1,'issues':issues,'rendered_from_revision':p['revision'],'renderer_build':runtime.BUILD_ID,'audio_mode':p['audio_mode'],'sha256':checksum})
     task.check();latest=get_project(pid)
     if latest['revision']!=p['revision']:raise ValueError('导出过程中工程已变化，结果未登记')
     entry={'id':export_id,'path':str(out),'name':name,'created':now(),'revision':p['revision'],'kind':'片段预览' if seconds else '完整成片','start':lo/fps,'duration':(hi-lo)/fps,'sha256':checksum,'quality':str(folder/'quality.json')};latest['exports'].append(entry);latest['status']='预览已生成' if seconds else '成片已导出';save_project(latest)

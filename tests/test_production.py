@@ -13,7 +13,7 @@ class Task:
 @pytest.fixture(scope='module')
 def footage(tmp_path_factory):
     d=tmp_path_factory.mktemp('finishing_source')
-    media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=1920x1080:rate=30:duration=2','-an','-c:v','h264_nvenc','-preset','p1',d/'source.mp4'])
+    media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=1920x1080:rate=30:duration=2','-an','-c:v','libx264','-preset','ultrafast',d/'source.mp4'])
     media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=550:sample_rate=48000:duration=2','-c:a','aac','-b:a','192k',d/'locked.m4a'])
     return d
 

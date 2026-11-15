@@ -8,6 +8,7 @@ def read(args):
         'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
         'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},
         'workflows':{
+            'environment':['render_engine_status','按实际返回补齐 FFmpeg、字体或滤镜；auto 可回退 CPU'],
             'resume':['workbench_status','project_handoff','project_read(section=editing_rules)','timeline_read'],
             'style':['style_pack_list','style_pack_apply(dry_run=true)','style_pack_apply(dry_run=false)','run_job(kind=timeline_preview)','revision_diff'],
             'review':['workflow_read','review_context','inspect_frame','visual_edit / production_edit','run_job(kind=timeline_preview)','revision_diff'],

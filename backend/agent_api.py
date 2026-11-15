@@ -45,6 +45,7 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('render_engine_status','检测本机实际视频编码能力、FFprobe、LUT/增稳滤镜与字体。auto 模式 NVIDIA 编码检测失败后尝试 CPU。不读取客户素材、不调用模型，也不等于工程通过验收。refresh=true 重新检测，不改变正在执行的导出。',{'refresh':B},read=True),
  tool('agent_capabilities','查询 MCP 与内置 Agent 的工具、范围和推荐操作顺序。结果说明执行边界，不授予新的修改权限。',{'scope':{'enum':['inspect','labels','color','audio','full']}},read=True),
  tool('timeline_read','读取实际工程的分轨时间线。summary/scenes/captions/takes/listening/cues/exports 分页；旧导出不代表新修改已渲染。',{**PID,'section':{'enum':['summary','scenes','captions','takes','listening','cues','exports']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('review_context','按批注绑定的稳定镜头与选段编号读取当前返修位置和旧画面区域；映射丢失时不猜旧秒数。',{**PID,'issue_id':S},['project_id','issue_id'],True),
@@ -311,6 +312,9 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name=='render_engine_status':
+        from .render_engine import status
+        return status(args)
     if name=='agent_capabilities':
         from .agent_capabilities import read
         return read(args)

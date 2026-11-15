@@ -16,7 +16,7 @@ class Task:
 @pytest.fixture(scope='module')
 def sources(tmp_path_factory):
     d=tmp_path_factory.mktemp('native_sources')
-    media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=16','-an','-c:v','h264_nvenc','-preset','p1',d/'video.mp4'])
+    media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=16','-an','-c:v','libx264','-preset','ultrafast',d/'video.mp4'])
     media.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=300:sample_rate=48000:duration=2','-c:a','aac',d/'mix.m4a'])
     return d
 
