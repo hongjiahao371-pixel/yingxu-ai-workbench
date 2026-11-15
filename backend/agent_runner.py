@@ -304,6 +304,9 @@ def worker(rid,job_runner,stop):
                     log(r,'tool_done',name+' 已返回结果',revision=r['observed_revision'])
                 except Exception as e:
                     result={'error':clean(e)[:1800]};r['consecutive_errors']+=1
+                    from .agent_failure import narration_recovery
+                    recovery=narration_recovery(r,call)
+                    if recovery:result['recovery']=recovery
                     log(r,'tool_error',name+'：'+result['error'])
                 step=agent_history.record_step(r,call,result)
                 payload=agent_history.result_message(r,step,result)

@@ -127,7 +127,8 @@ def mapped_captions(take,caps,start):
         words=cap.get('words') or []
         for word in words:
             if any(word['start']+.002<edge<word['end']-.002 for edge in (a,b)):
-                raise ValueError(f'{take["take_id"]} 剪点落在已识别字音中：{word["text"]}；请保留完整尾字')
+                clock='局部复核 '+take['source_review_id'] if take.get('source_review_id') else '原始识别'
+                raise ValueError(f'{take["take_id"]} 剪点落在已识别字音中：{word["text"]}；该字音区间 {word["start"]:.6f}–{word["end"]:.6f} 秒（{clock}），提交选段 {a:.6f}–{b:.6f} 秒。请读取该来源的完整字音，保留完整尾字，不猜测或反复微调时间')
         if take.get('text'):continue
         if cap['start']>=a-.002 and cap['end']<=b+.002:
             chosen=copy.deepcopy(cap);chosen.pop('id',None)
@@ -173,8 +174,11 @@ def build_plan(p,body):
         a=number(take.get('source_start'),0,duration,'口播入点');b=number(take.get('source_end'),0,duration,'口播出点')
         a=round(a*SR)/SR;b=round(b*SR)/SR
         if b-a<.04:raise ValueError('口播选段太短')
-        if any(a<y-.00001 and b>x+.00001 for x,y in spans):raise ValueError('原始口播选段重叠，会重复播放同一段声音')
-        spans.append((a,b));take.update(source_start=a,source_end=b,gap_after=round(number(take.get('gap_after',.12),0,5,'句后停顿')*SR)/SR)
+        conflict=next(((x,y,tid) for x,y,tid in spans if a<y-.00001 and b>x+.00001),None)
+        if conflict:
+            x,y,tid=conflict
+            raise ValueError(f'原始口播选段重叠，会重复播放同一段声音：{tid} [{x:.6f}, {y:.6f}] 与 {take["take_id"]} [{a:.6f}, {b:.6f}] 秒。请核对对应原始字音，不能靠改字幕消除重叠')
+        spans.append((a,b,take['take_id']));take.update(source_start=a,source_end=b,gap_after=round(number(take.get('gap_after',.12),0,5,'句后停顿')*SR)/SR)
         if 'text' in take and (not isinstance(take['text'],str) or len(take['text'])>2000):raise ValueError('字幕文字无效')
     assets={a['id']:a for a in p['assets']};recordings={}
     for item in inserts:
@@ -226,7 +230,7 @@ def build_plan(p,body):
     return {'source':path,'source_fingerprint':fp,'source_duration':duration,'takes':takes,'inserts':inserts,
             'mapping':mapping,'captions':captions,'listening':tests,'warnings':warnings,
             'total_frames':total_frames,'total_samples':total_samples,'duration':total_samples/SR,
-            'source_selected_seconds':sum(b-a for a,b in spans),'reset_timeline':bool(body.get('reset_timeline')),
+          'source_selected_seconds':sum(b-a for a,b,_ in spans),'reset_timeline':bool(body.get('reset_timeline')),
             **({'source_reviews':source_reviews} if source_reviews else {}),
             'transcript_signature':digest(caps),'scope':'实际裁切计划，按提供的选段保留；未自动听辨正确版本。'}
 
