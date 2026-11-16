@@ -188,3 +188,56 @@ def test_candidate_to_real_move_and_compile_preserves_selected_audio(tmp_path):
     expected=np.concatenate([raw[i*96000:i*96000+86400] for i in range(4)])
     np.testing.assert_array_equal(actual[:,0],expected)
     assert not issues(q,audit.KINDS[0])
+
+
+def text_project(script,lines):
+    p=core.create_project('中文字幕对照',script=script)
+    p['captions']=[{'start':i*2,'end':i*2+1.9,'text':s} for i,s in enumerate(lines)]
+    p['voice_compilation']={'mapping':[{'take_id':'one','start':0,'end':len(lines)*2}]}
+    return p
+
+
+@pytest.mark.parametrize('expected,actual',[
+    ('搜完一圈肯定会犯迷糊','送完一圈肯定会犯迷糊'),
+    ('多掏的几百到底能买到什么','多操的几百到底能买到什么'),
+    ('听节奏感强的歌时鼓点的弹性非常明显','听节奏感强的歌时古典的弹性非常明显'),
+    ('四款耳机在腔体和传声结构上都做了设计','四款耳机在枪体和传声结构上都做了设计'),
+    ('它在手机里面支持自定义参数','他在手机里面支持自定义参数')])
+def test_chinese_context_candidates_are_read_only_not_audio_proof(expected,actual):
+    p=text_project(expected,[actual]);before=copy.deepcopy(p)
+    found=issues(p,'caption_text_candidate')
+    assert len(found)==1 and found[0]['caption_indices']==[0]
+    assert found[0]['differences'][0]['script_fragment'] in expected
+    assert found[0]['differences'][0]['actual_fragment'] in actual
+    assert found[0]['status']=='needs_review' and p==before
+    assert not audit.analyze(p)['audio_verified']
+
+
+def test_chinese_difference_localizes_split_captions_and_recomputes_after_repair():
+    p=text_project('听节奏感强的歌时鼓点的弹性非常明显',['听节奏感强的歌时','古典的弹性非常明显'])
+    found=issues(p,'caption_text_candidate')[0]
+    assert found['caption_indices']==[1] and found['start']==2 and found['end']==3.9
+    p['captions'][1]['text']='鼓点的弹性非常明显'
+    assert not issues(p,'caption_text_candidate')
+
+
+@pytest.mark.parametrize('expected,actual',[
+    ('声音非常柔和又十分细腻','声音非常柔和又细腻'),
+    ('单元尺寸是12毫米长冲程动圈','单元尺寸是13毫米长冲程动圈'),
+    ('我们今天讨论音箱的架构变化','阳光下的旅行沿途看到风景'),
+    ('先看MR4BT的单元结构如何设计','先看MR4的单元结构如何设计')])
+def test_chinese_spelling_candidates_do_not_guess_omissions_numbers_or_unmatched(expected,actual):
+    assert not issues(text_project(expected,[actual]),'caption_text_candidate')
+
+
+def test_chinese_candidates_can_be_filtered_through_real_api():
+    p=text_project('鼓点的弹性非常明显',['古典的弹性非常明显']);core.save_project(p)
+    out=agent_api.execute('content_audit',{'project_id':p['id'],'kind':'caption_text_candidate'},None)
+    assert out['total']==1 and out['items'][0]['caption_indices']==[0]
+    assert core.get_project(p['id'])==p
+
+
+def test_chinese_ambiguous_passage_is_not_assigned_a_spelling_correction():
+    p=text_project('听节奏感强的歌时鼓点的弹性非常明显\n另外一个章节专门用来隔开\n听节奏感强的歌时鼓点的弹性非常明显',['听节奏感强的歌时古典的弹性非常明显'])
+    assert audit.analyze(p)['alignment'][0]['status']=='ambiguous'
+    assert not issues(p,'caption_text_candidate')

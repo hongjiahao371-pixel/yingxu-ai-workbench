@@ -56,7 +56,9 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
- tool('content_audit','渲染前核对文稿顺序、英文型号/术语拼写与画面描述对应。只读候选，不自动修剪、不证明听审或视觉理解。basis=timeline 使用实际当前字幕与镜头；draft 使用草案文字，不检查旧画面。section=issues/alignment/summary；kind 可单独查错序、拼写、镜头。返回文稿行、稳定 take/scene/asset 编号、建议前一句及原片抽帧秒数。先确认是否有意改序/对比，再用已有编辑工具返修；不得把读过候选视为已解决。',{**PID,'basis':{'enum':['timeline','draft']},'section':{'enum':['summary','issues','alignment']},'kind':{'enum':['script_order_candidate','caption_term_candidate','shot_product_candidate']},'take_id':S,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+ tool('shot_replace_range','只替换某个镜头内明确的画面区间，自动保留前后画面及声音时钟。先返回源时间线编辑，start_frame/end_frame 是镜头内半开帧范围（30fps），asset_id/source_in 是已抽帧核对的替换原片；labels 必须明确给出替换部分的完整标识数组（[]表示该部分不显示标识），时间是替换部分内的秒数。保留未替换部分的原标识，继承原调色，仅接受相同Log模式。口播、字幕、试听、BGM不移动，已有音效保留绝对时间。拒绝试听画面、锁定/遮挡/人工保护、碎镜头或过期声音方案。先dry_run=true再false，返回实际新镜头编号。',{**REV,'scene_id':S,'start_frame':I,'end_frame':I,'asset_id':S,'source_in':{'type':'number','minimum':0},'labels':{'type':'array','maxItems':12,'items':VISUAL_LABEL},'reason':{'type':'string','minLength':1,'maxLength':1000},'dry_run':B},['project_id','expected_revision','scene_id','start_frame','end_frame','asset_id','source_in','labels','reason']),
+ tool('finishing_reorder','修正口播错序后恢复原镜头、调色、已校正字幕、标识和音效。先production_release，再用move_take改序并narration_compile(reset_timeline=true)真正重编音轨；新时间线须为空，source_revision取修改前实际精剪版本。仅支持同一原音、相同take/剪点/停顿和试听的纯改序，不自动决定顺序。BGM保留连续原时钟，音效随镜头，试听重新避让；帧取整只允许在静音尾隙调整一帧。标识/音效跨切口、隐私遮挡、人工保护会拒绝，返回具体原因，不静默丢层。先dry_run=true再false。之后用captions_refine修正错字、复查镜头语义，再production_prepare重新混音及导出。',{**REV,'source_revision':I,'dry_run':B},['project_id','expected_revision','source_revision']),
+ tool('content_audit','渲染前核对文稿顺序、英文型号/术语拼写、中文短语差异与画面描述对应。只读候选，不自动修剪、不证明听审或视觉理解。basis=timeline 使用实际当前字幕与镜头；draft 使用草案文字，不检查旧画面。section=issues/alignment/summary；kind 可单独查错序、英文、中文或镜头。中文差异附文稿上下文和准确字幕索引，需区分识别错字与合理口语改写。返回文稿行、稳定 take/scene/asset 编号、建议前一句及原片抽帧秒数。字幕修正后重查画面冲突，旧型号错字可能掩盖画面问题。先确认是否有意改序/对比，再用已有编辑工具返修；不得把读过候选视为已解决。',{**PID,'basis':{'enum':['timeline','draft']},'section':{'enum':['summary','issues','alignment']},'kind':{'enum':['script_order_candidate','caption_term_candidate','shot_product_candidate','caption_text_candidate']},'take_id':S,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('render_engine_status','检测本机实际视频编码能力、FFprobe、LUT/增稳滤镜与字体。auto 模式 NVIDIA 编码检测失败后尝试 CPU。不读取客户素材、不调用模型，也不等于工程通过验收。refresh=true 重新检测，不改变正在执行的导出。',{'refresh':B},read=True),
  tool('agent_capabilities','查询 MCP 与内置 Agent 的工具、范围和推荐操作顺序。结果说明执行边界，不授予新的修改权限。',{'scope':{'enum':['inspect','labels','color','audio','full']}},read=True),
  tool('timeline_read','读取实际工程的分轨时间线。summary/scenes/captions/takes/listening/cues/exports 分页；旧导出不代表新修改已渲染。',{**PID,'section':{'enum':['summary','scenes','captions','takes','listening','cues','exports']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
@@ -147,7 +149,7 @@ TOOLS=[
  tool('workbench_status','工作台状态、项目列表和当前模型名称；不返回密钥。',{},read=True),
  tool('project_create','新建空项目，再用 project_edit 配置脚本和本机素材路径。',{'name':S},['name']),
  tool('project_read','summary只返回紧凑状态，不含逐句数组；完整文稿用script按行读取，版本用versions分页。查镜头先scene_overview(query=文字或ID)，返回实际index/id/入点/时长；再scenes(offset=index,limit=1)取详情。所有分页请按返回next_offset续读，结果会按字符量缩小。素材asset_overview的query也搜索当前有效的视觉观察；has_observations=false找尚未观察的素材，true找已有观察，旧文件观察自动失效。观察不等于验收/正确产品身份。分页读真实工程。先读 summary。查找素材优先 asset_overview(query=关键词,kind=audio/video/image/graphic)，返回简洁名称、时长、id与原始index，按next_offset分页；需探测/图形完整详情再assets(offset=item.index,limit=1)，不要整页加载庞大探测信息。其他 sections 为 scenes/captions/voice_takes/listening/editing_rules。返回 revision 供修改防冲突。',
-      {**PID,'section':{'enum':['summary','scenes','scene_overview','script','versions','assets','captions','voice_takes','listening','editing_rules','asset_overview']},'query':S,'has_observations':B,'kind':{'enum':['audio','video','image','graphic']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+      {**PID,'section':{'enum':['summary','scenes','scene_overview','caption_overview','script','versions','assets','captions','voice_takes','listening','editing_rules','asset_overview']},'query':S,'has_observations':B,'kind':{'enum':['audio','video','image','graphic']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('project_edit','原子修改并保存可恢复版本。必须提供最新 revision；labels/color/audio 范围只允许相应字段。dry_run 返回差异但不保存。operations 每项必须含 op，例如 {"op":"update_scene","scene_id":"读取到的编号","patch":{"exposure":0.1,"labels":[{"primary":"产品","secondary":"参数","x":0.5,"y":0.1}]}}。操作格式与字段见 project_read(section=editing_rules)。',
       {**REV,'scope':{'enum':['labels','color','audio','full']},'operations':{'type':'array','minItems':1,'maxItems':200,'items':EDIT_OPERATION},'dry_run':B},['project_id','expected_revision','scope','operations']),
  tool('quality_check','检查工程结构、口播选段和试听规则；结果明确区分阻止导出的错误与待目视/耳听项目。',PID,['project_id'],True),
@@ -402,6 +404,12 @@ def execute(name,args,job_runner):
     if name=='finishing_retime':
         from . import finishing_retime
         return finishing_retime.retime(args)
+    if name=='finishing_reorder':
+        from . import finishing_reorder
+        return finishing_reorder.reorder(args)
+    if name=='shot_replace_range':
+        from . import shot_repair
+        return shot_repair.replace(args)
     if name=='production_attach':return production.attach(args)
     if name=='production_read':return production.read(args)
     if name=='production_edit':return production.edit(args)
@@ -430,6 +438,9 @@ def execute(name,args,job_runner):
         if section=='scene_overview':
             if 'kind' in args or 'has_observations' in args:raise ValueError('镜头索引只支持query筛选')
             return compact.scene_overview(p,args)
+        if section=='caption_overview':
+            if 'kind' in args or 'has_observations' in args:raise ValueError('字幕索引只支持query筛选')
+            return compact.caption_overview(p,args)
         if 'query' in args or 'kind' in args or 'has_observations' in args:raise ValueError('素材筛选仅用于asset_overview')
         if section=='editing_rules':return rules()
         if section=='summary':return compact.summary(p)

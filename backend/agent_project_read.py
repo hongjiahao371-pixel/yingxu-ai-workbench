@@ -24,6 +24,7 @@ def summary(p):
     out['details']={
         'script':'project_read(section=script) 按行读取完整文稿',
         'scenes':'project_read(section=scene_overview,query=关键词或真实ID) 查索引；scenes(offset=index,limit=1)取全字段',
+        'captions':'project_read(section=caption_overview) 逐页检查显示字幕，每批核对后立即保存；captions(offset=index,limit=1)仅在需要逐字证据时读取',
         'narration':'narration_read(summary/transcript_overview/draft_overview/mapping) 分页读原音、选段和时间映射',
         'sound':'sound_read(summary) 查看完整活动/暂存声音方案',
         'storyboard':'storyboard_read(summary) 查看镜头编排进度',
@@ -62,3 +63,12 @@ def scene_overview(p,args):
 
 def script(p,args):
     return bounded_page(p,args,[{'index':i,'text':line} for i,line in enumerate(p.get('script','').splitlines())])
+
+def caption_overview(p,args):
+    from .agent_overviews import query,normalized
+    term=query(args);mapping=(p.get('voice_compilation') or {}).get('mapping',[]);rows=[]
+    for index,c in enumerate(p.get('captions',[])):
+        if term and term not in normalized(c.get('text','')):continue
+        rows.append({'index':index,**{k:c[k] for k in ('start','end','text')},
+            'take_ids':[t['take_id'] for t in mapping if t['start']<c['end'] and t['end']>c['start']]})
+    return bounded_page(p,args,rows)|{'scope':'当前完整显示文字；index是字幕原始索引，offset是筛选后位置。无逐字数组，不是原音听审。每页核对后小批captions_refine(reflow=false)，再继续下一页，不能只反复读取。'}

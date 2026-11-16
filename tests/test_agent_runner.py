@@ -35,6 +35,17 @@ def wait(rid):
 def start(p,**kw):return ar.start(p['id'],{'instruction':'只修改标识，检查结果','scope':'labels','request_limit':4,**kw},start_job)
 def op(p):return {'op':'update_scene','scene_id':p['scenes'][0]['id'],'patch':{'labels':[{'primary':'MR4BT','secondary':'80 W','x':.5,'y':.1}]}}
 
+def test_repeated_caption_read_returns_advice_without_forcing_mutation(project,monkeypatch):
+    p=project;answers=[response('project_read',{'project_id':p['id'],'section':'caption_overview'},f'read{i}') for i in range(3)]+[{'content':'保留待复核'}]
+    def reply(*a,**kw):return answers.pop(0),{}
+    monkeypatch.setattr(ar,'request_model',reply)
+    rid=start(p,scope='full',request_limit=6)['id'];run=wait(rid)
+    from backend import agent_history
+    row=json.loads((agent_history.folder(rid)/'step_000002.json').read_text('utf8'))
+    assert row['result']['execution_advice']['same_page_reads']==3
+    assert core.get_project(p['id'])==p and run['requests']==4
+
+
 def test_real_tool_loop_edits_then_checks(project,monkeypatch):
     p=project;seen=[]
     replies=[response('project_read',{'project_id':p['id'],'section':'scenes'}),response('project_edit',{'project_id':p['id'],'expected_revision':0,'scope':'labels','operations':[op(p)]},'c2'),response('quality_check',{'project_id':p['id']},'c3'),{'content':'完成标识修改；画面和声音仍需验收。'}]

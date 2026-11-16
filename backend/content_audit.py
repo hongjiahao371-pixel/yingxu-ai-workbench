@@ -11,7 +11,7 @@ import hashlib,json,re
 from .narration_checks import normalize,selected_rows
 
 SCOPE='文稿、保留字幕与素材描述的文字对照；候选不是错误定论，不证明听过声音、看过画面或文稿全部覆盖。不自动改句序、字幕或素材。'
-KINDS=('script_order_candidate','caption_term_candidate','shot_product_candidate')
+KINDS=('script_order_candidate','caption_term_candidate','shot_product_candidate','caption_text_candidate')
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True).encode()).hexdigest()[:24]
@@ -107,6 +107,43 @@ def caption_candidates(aligned,captions):
                 'next_tool':'narration_read(section=take_context,take_id=...)' if row.get('take_id') else 'project_read(section=captions)'})
     return result
 
+def caption_text_candidates(aligned,captions):
+    """Local Chinese substitutions in confidently aligned passages, not ASR truth.
+
+    Keep additions/omissions and numerical claims out of spelling suggestions.
+    Context and the original caption indices make each candidate reviewable;
+    the caller still distinguishes a homophone from a legitimate spoken rewrite.
+    """
+    result=[]
+    for row in aligned:
+        if row['status']!='matched' or row['similarity']<.75:continue
+        actual,expected=normalize(row['text']),normalize(row['script_text'])
+        matcher=SequenceMatcher(None,actual,expected,autojunk=False)
+        ops=matcher.get_opcodes();spans=[];offset=0;changes=[]
+        for index,cap in enumerate(captions):
+            if cap['start']>=row['end']-.0001 or cap['end']<=row['start']+.0001:continue
+            end=offset+len(normalize(cap['text']));spans.append((offset,end,index,cap));offset=end
+        if offset!=len(actual):continue
+        for n,(tag,a,b,c,d) in enumerate(ops):
+            if tag!='replace':continue
+            left,right=actual[a:b],expected[c:d]
+            if not (1<=len(left)<=8 and 1<=len(right)<=8):continue
+            if not re.fullmatch(r'[\u3400-\u9fff]+',left+right):continue
+            neighbors=[ops[i] for i in (n-1,n+1) if 0<=i<len(ops)]
+            if not any(op[0]=='equal' and op[2]-op[1]>=3 for op in neighbors):continue
+            indices=[i for lo,hi,i,_ in spans if lo<b and hi>a]
+            changes.append({'actual_fragment':left,'script_fragment':right,'caption_indices':indices,
+                'actual_context':actual[max(0,a-10):min(len(actual),b+10)],
+                'script_context':expected[max(0,c-10):min(len(expected),d+10)]})
+        if not changes:continue
+        indices=sorted({i for change in changes for i in change['caption_indices']})
+        result.append({'kind':KINDS[3],**{k:row[k] for k in ('take_id','text','script_start','script_end','script_text')},
+            'start':min(captions[i]['start'] for i in indices),'end':max(captions[i]['end'] for i in indices),
+            'caption_indices':indices,'differences':changes,'similarity':row['similarity'],
+            'note':'已匹配段落的中文短语与文稿不同，可能是同音识别错误，也可能是合理口语改写。仅列文字证据，不声称音频读错或自动替换；核对原音，不能把字幕改对当作去重/补字完成。',
+            'next_tool':'project_read(section=captions,offset=caption_indices中的索引)，结合 narration_read(section=take_context,take_id=...)'} )
+    return result
+
 def product_names(script):
     counts=Counter(x[0].strip() for x in latin_terms(script))
     names=[x for x,n in counts.items() if n>=2 and len(x)<=50 and '.' not in x and (' ' in x or re.search(r'[A-Za-z]\d',x))]
@@ -168,7 +205,7 @@ def _analyze(serialized):
     payload=json.loads(serialized);lines=script_lines(payload['script']);rows=payload['rows'];names=product_names(payload['script'])
     alignment=align(rows,lines);terms=[t[0] for t in latin_terms(payload['script'])]
     for row in alignment:row['all_script_terms']=terms
-    issues=order_candidates(alignment)+caption_candidates(alignment,payload['captions'])+shot_candidates(payload,rows,names)
+    issues=order_candidates(alignment)+caption_candidates(alignment,payload['captions'])+shot_candidates(payload,rows,names)+caption_text_candidates(alignment,payload['captions'])
     for row in alignment:row.pop('all_script_terms',None)
     for issue in issues:
         issue.pop('all_script_terms',None);issue['candidate_id']=digest(issue);issue['status']='needs_review'
