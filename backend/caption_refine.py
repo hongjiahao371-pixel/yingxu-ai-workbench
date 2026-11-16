@@ -103,6 +103,16 @@ def build(p,args):
         if len(rows)>1:splits.append({'index':i,'parts':len(rows)})
         if problem:unresolved.append({'index':i,'start':c['start'],'end':c['end'],'text':c['text'],'reason':problem})
         result.extend(rows)
+    apply_captions(p,q,result)
+    overflow=caption_layout.issues(result,(q.get('production') or {}).get('plan',{}).get('caption_size',48))
+    report={'revision':p['revision'],'before':len(caps),'after':len(result),'corrected_indices':corrections,
+            'split_count':len(splits),'splits':splits,'unresolved':unresolved,'issues':overflow,
+            'can_apply':True,'renderable':not overflow,
+            'scope':'只修显示字幕；自动分段仅用已有ASR字音。没有听审或改动音频。'}
+    return q,report
+
+def apply_captions(p,q,result):
+    """Bind display-only changes while retaining the actual prepared sound."""
     q['captions']=result
     # Display-only edits do not alter any cue time or audible track. Rebind an
     # already current design; never resurrect a design stale for another reason.
@@ -118,12 +128,6 @@ def build(p,args):
         q['production']['plan_digest']=pr.digest(m);q['production']['project_basis']=pr.basis(q)
         from .production_build import mix_basis
         q['production']['mix_basis']=mix_basis(q)
-    overflow=caption_layout.issues(result,(q.get('production') or {}).get('plan',{}).get('caption_size',48))
-    report={'revision':p['revision'],'before':len(caps),'after':len(result),'corrected_indices':corrections,
-            'split_count':len(splits),'splits':splits,'unresolved':unresolved,'issues':overflow,
-            'can_apply':True,'renderable':not overflow,
-            'scope':'只修显示字幕；自动分段仅用已有ASR字音。没有听审或改动音频。'}
-    return q,report
 
 def refine(args):
     with core.TASK_LOCK,core.LOCK:

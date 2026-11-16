@@ -67,6 +67,26 @@ def test_no_repeat_summary_is_explicit_and_not_a_quality_claim():
     assert result['next_repeat_page'] is None
     assert 'approved' not in result and '不代表' in result['scope']
 
+@pytest.mark.parametrize('text,expected',[('所以所以这次','所以'),('但但不是降噪','但'),('妈妈说的',''),('ababc',''),('好好听','')])
+def test_short_chinese_restarts_are_candidates_without_matching_ordinary_reduplication(text,expected):
+    p={'captions':[],'voice_compilation':{'mapping':[{'take_id':'t','start':0,'end':5,'source_start':20}]}}
+    rows=verify.findings(p,[{'start':0,'end':2,'text':text}]);repeats=[r for r in rows if r['kind']=='asr_repeat_candidate']
+    assert [r['text'] for r in repeats]==([expected] if expected else [])
+    if repeats:assert len(repeats[0]['occurrences'])==2 and repeats[0]['source_segments'][0]['take_id']=='t'
+
+def test_separate_short_phrases_with_long_pause_are_not_restart_candidates():
+    p={'captions':[],'voice_compilation':{'mapping':[]}}
+    rows=verify.findings(p,[{'start':0,'end':.5,'text':'所以'},{'start':3,'end':3.5,'text':'所以'}])
+    assert not any(r['kind']=='asr_repeat_candidate' for r in rows)
+
+def test_analysis_version_refresh_reuses_audio_recognition(compiled,monkeypatch):
+    p=compiled;calls=[]
+    monkeypatch.setattr(media,'recognize_file',lambda *a:(calls.append(a[0]) or copy.deepcopy(p['captions']),SimpleNamespace(duration=p['voice_duration'])))
+    verify.verify(p['id'],Task())
+    monkeypatch.setattr(verify,'ANALYSIS_VERSION','new-analysis')
+    assert not verify.read({'project_id':p['id']})['current']
+    assert verify.verify(p['id'],Task())['recognition_reused'] and len(calls)==1
+
 def test_basis_change_and_change_during_job_invalidate(compiled,monkeypatch):
     p=compiled
     monkeypatch.setattr(media,'recognize_file',lambda *a:(copy.deepcopy(p['captions']),SimpleNamespace(duration=p['voice_duration'])))

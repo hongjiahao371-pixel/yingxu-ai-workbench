@@ -12,7 +12,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 69 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 70 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -44,6 +44,8 @@ ZCode 的原生配置是 `mcp.servers`，通用示例的顶层 `mcpServers` 不�
 这验证了实际客户端的读取、修改和短片导出链路。另一次内置 GLM 验证已在开发协助下导出 723.9 秒真实素材视频，完整解码、音轨和试听避让检查通过；句序、字幕与镜头对应仍有待修项，已登记并阻止交付复制。两次验证的范围与限制见 [实际模型验证记录](model-validation-v0.19.2.md)。不能把接入成功或文件完整表述为长片内容、全片耳听或用户审美验收通过。
 
 0.19.4 增加 `finishing_reorder` 与 `shot_replace_range`：口播纯改序后恢复实际精剪层，或只替换错用的部分画面并保留声音时钟。先核对范围、干运行，再保存和实际预览；[操作与限制](automatic-repair-v0.19.4.md)。
+
+0.19.5 增加同段核对包 `narration_read(section=verification_takes)` 与 `captions_rebuild_take`。先对照同一选段的实际识别、字幕和文稿，再处理错字或按真实字音时间重建字幕。短词重录也会列为候选；只有核对原音后才修剪，不以字幕变正确冒充原音已修复。详见[同段核对与字幕时间](spoken-repair-v0.19.5.md)。
 
 ## 新任务与接续
 

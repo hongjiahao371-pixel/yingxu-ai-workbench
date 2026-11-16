@@ -156,7 +156,7 @@ def model_step(r,messages,tools=None,vision=False):
 
 def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
-    if scope=='full':names.update({'finishing_reorder','shot_replace_range'})
+    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take'})
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
     if scope in ('full','labels'):names.add('visual_edit')
@@ -256,7 +256,7 @@ def execute_step(r,call,job_runner,stop):
         r['child_job']=None;r['observed_revision']=core.get_project(r['project_id'])['revision'];save(r)
         if current['status']!='done':raise ValueError(current.get('message') or '本地任务未完成')
         return {'status':'done','job_id':result['job_id'],'result':current['result'],'revision':r['observed_revision']}
-    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','production_edit','sound_plan','captions_refine','visual_edit','sound_library_use') and not args.get('dry_run'):
+    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','visual_edit','sound_library_use') and not args.get('dry_run'):
         checked=agent_api.execute(name,dict(args,dry_run=True),job_runner)
         if name not in ('storyboard_assign','storyboard_retime') and checked.get('can_apply') is False:raise ValueError(core.dump(checked.get('issues') or '本次操作尚不能应用，请查看干运行结果'))
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')
@@ -415,6 +415,7 @@ def start(pid,body,job_runner):
     prompt+=INSTRUCTION
     prompt+=' 已完成精剪的工程只修口播错序时，先保存旧精剪版本号，production_release 后显式 move_take，再 narration_compile；用 finishing_reorder 按真实原音映射恢复原画面、字幕和声音设计，先 dry_run 再保存。不要重新编排整片来修两句话。工具拒绝跨切口标识或音效时，读取具体镜头处理，不能删掉全部标识/配乐来绕过。恢复后检查边界、content_audit 和实际口播复核，并做局部预览；有未解决项保持 review。'
     prompt+=' 全文字幕校对使用project_read(caption_overview,limit=20)，无逐字大数组。每页核对后立即用captions_refine(reflow=false)保存已确认的少量修正，再读下一页；不确定的原音/参数另记progress_record(status=needs_review)。不能先反复读取全文而迟迟不保存。内容候选是待判断差异，不以清零为目标。'
+    prompt+=' 剪后口播核对优先narration_read(verification_takes,limit=8)，按优先队列逐段查看；再带take_id读取同段完整字幕、剪后识别、文稿候选、原音复查范围与既有证据，避免在零散差异间来回翻。包内source_review_excerpts显示原音局部识别在保留范围内的完整字音，边界字音另列；对照差异，不默认剪后识别正确。疑似重录或漏句先用原音短窗口复查，不只修改字幕。若原音正确而字幕时间严重错位，用captions_rebuild_take按核对包words的半开索引分组，明确完整文字，不估计时间；每次保存后narration_verify刷新依据，已有已确认文字不得无故退回旧ASR错字。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
        'created':core.now(),'updated':core.now(),'status':'queued','message':'等待开始','requests':0,'request_limit':limit,'usage':[],'events':[],'delivery_directory':destination,

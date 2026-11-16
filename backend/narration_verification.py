@@ -5,13 +5,14 @@ from difflib import SequenceMatcher
 from . import core,media,narration,narration_checks as checks
 
 VERSION='compiled-asr-v2'
+ANALYSIS_VERSION='short-repeats-v3'
 SCOPE='重新解码精剪口播并用本机 large-v3 模型识别；文字差异只是待查线索，不代表漏字、重录或听感已确认。不会自动改字幕、选段或原始识别。试听插入在这份纯口播音轨中为静音，不验证试听内容。'
 
 
 def binding(p):
     if not p.get('voice_compilation'):raise ValueError('先生成精剪口播，再识别实际生成音轨')
     path=narration.audio_path(p);compiled=p['voice_compilation']
-    return {'version':VERSION,'model':'faster-whisper/'+media.SPEECH_MODEL,'compiled_id':compiled['id'],
+    return {'version':VERSION,'analysis_version':ANALYSIS_VERSION,'model':'faster-whisper/'+media.SPEECH_MODEL,'compiled_id':compiled['id'],
             'audio_fingerprint':core.fingerprint(path),'captions_signature':narration.digest(p['captions']),
             'mapping_signature':narration.digest(compiled['mapping']),'script_signature':narration.digest(p.get('script',''))}
 
@@ -47,9 +48,15 @@ def findings(p,recognized):
                      'start':start,'end':end,'source_segments':checks.source_segments(p['voice_compilation']['mapping'],start,end),
                      'explanation':'对照实际音轨、原始字音与文稿；可能是识别差异，不要仅改字幕来消除提示。'})
     # Immediate repeated strings also catch duplicates inside a single ASR cue.
-    for m in re.finditer(r'(.{4,40}?)\1',actual):
+    matches=list(re.finditer(r'(.{2,40}?)\1',actual))+list(re.finditer(r'([但而那我这它就是])\1',actual))
+    for m in sorted(matches,key=lambda x:x.start()):
+        phrase=m.group(1)
+        if len(phrase)<4 and not re.search(r'[\u4e00-\u9fff]',phrase):continue
+        first=window(rs,m.start(),m.start()+len(phrase));second=window(rs,m.start()+len(phrase),m.end())
+        if len(phrase)<4 and second['start']-first['end']>.8:continue
         bounds=window(rs,m.start(),m.end())
-        rows.append({'kind':'asr_repeat_candidate','text':m.group(1),**bounds,
+        rows.append({'kind':'asr_repeat_candidate','text':phrase,**bounds,
+                     'occurrences':[first,second],
                      'source_segments':checks.source_segments(p['voice_compilation']['mapping'],**bounds),
                      'explanation':'实际音轨识别出现连续相同文字；核对是否重录、识别错误或有意重复。'})
     return rows
@@ -111,6 +118,9 @@ def read(args):
     if result.get('binding')!=current:return base|{'reason':'精剪音轨或复核依据已改变，重新运行 narration_verify','total':0,'items':[],'next_offset':None}
     brief=summary(p,result);section=args.get('section','verification')
     if section=='verification':return brief
+    if section=='verification_takes':
+        from . import narration_repair
+        return narration_repair.read(p,result,args)
     key={'verification_transcript':'transcript','verification_issues':'issues','verification_script':'script_coverage'}[section]
     rows=result[key];offset=args.get('offset',0);end=offset+args.get('limit',30)
     return brief|{'total':len(rows),'items':rows[offset:end],'next_offset':end if end<len(rows) else None}
