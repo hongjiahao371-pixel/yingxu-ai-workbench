@@ -75,6 +75,9 @@ def timeline_plan(p):
 
 def preflight(p):
     issues=[]
+    from .content_audit import summary as content_summary
+    content=content_summary(p)
+    if any(content['counts'].values()):issues.append({'severity':'review','code':'content_candidates','text':'文稿顺序、型号拼写或镜头描述存在候选；先 content_audit 逐项核对，再决定是否渲染。','counts':content['counts']})
     from .caption_layout import issues as caption_issues
     issues.extend(caption_issues(p.get('captions',[]),p.get('caption_size',48)))
     def error(text):issues.append({'severity':'error','text':text})

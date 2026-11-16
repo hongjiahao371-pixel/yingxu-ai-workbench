@@ -11,6 +11,7 @@ RUN_LOCK=threading.RLock()
 ACTIVE={}
 READ={'project_handoff','progress_read','project_read','narration_read','quality_check','production_recipe_list','production_recipe_read','production_recipe_verify','inspect_frame','narration_audition','storyboard_read','production_read','production_preflight','sound_read','sound_audition','workflow_read','delivery_check','agent_history_read','reference_read','listening_align'}
 READ.update({'visual_read','visual_check','graphic_catalog','graphic_preview','sound_library_search','sound_library_audition','export_scan_read'})
+READ.add('content_audit')
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
@@ -407,6 +408,7 @@ def start(pid,body,job_runner):
     prompt+=' completion_target=export 表示用户明确要求持续推进到当前工程完整导出，不能只汇报阶段计划就结束；仍遵守修改范围、请求预算、停止指令和错误保护。只生成预览不满足该目标，导出不等于听审或客户验收。completion_target=review 保留普通任务结束方式。该目标不授权复制到其他目录。'
     from .agent_progress import INSTRUCTION
     prompt+=INSTRUCTION
+    prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
        'created':core.now(),'updated':core.now(),'status':'queued','message':'等待开始','requests':0,'request_limit':limit,'usage':[],'events':[],'delivery_directory':destination,
        'observed_revision':p['revision'],'starting_revision':p['revision'],'provider_signature':signature(config),'model':config['model'],'completion_target':target,

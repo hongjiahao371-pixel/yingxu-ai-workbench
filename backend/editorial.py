@@ -151,7 +151,11 @@ def quality_report(p):
         issues.append({'severity':'review','code':'voice_cut_review','text':'已执行口播选段并保存源片映射；仍需回听剪点、尾字，以及确认选择的是正确一遍。'})
     if p.get('listening') and p.get('audio_mode')=='mixed':issues.append({'severity':'review','code':'mixed_audio','text':'使用既有完整混音，试听分轨无法独立验证；保留原混音。'})
     if any(a.get('log_profile') in ('dlog','dlog2','dlog_m') for a in p['assets']):issues.append({'severity':'review','code':'grade_review','text':'LUT 是色彩转换，仍需逐镜头检查曝光、白平衡和增稳效果。'})
-    return {'revision':p.get('revision',0),'ready_for_render':not any(i['severity']=='error' for i in issues),
+    from . import content_audit
+    content=content_audit.summary(p)
+    if any(content['counts'].values()):
+        issues.append({'severity':'review','code':'content_candidates','text':'文稿顺序、型号拼写或画面描述存在待核对候选；运行 content_audit 分页定位。候选不自动阻止渲染，也不代表已确认错误。','counts':content['counts']})
+    return {'revision':p.get('revision',0),'ready_for_render':not any(i['severity']=='error' for i in issues),'content_audit':content,
         'issues':issues,'profile':p.get('editing_profile'),'scenes':len(p['scenes']),
         'listening_count':len(p.get('listening',[])),
         'evidence_scope':'工程结构、选段记录与时间检查；未代替实际耳听、逐帧目视或客户验收。'}

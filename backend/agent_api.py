@@ -56,6 +56,7 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('content_audit','渲染前核对文稿顺序、英文型号/术语拼写与画面描述对应。只读候选，不自动修剪、不证明听审或视觉理解。basis=timeline 使用实际当前字幕与镜头；draft 使用草案文字，不检查旧画面。section=issues/alignment/summary；kind 可单独查错序、拼写、镜头。返回文稿行、稳定 take/scene/asset 编号、建议前一句及原片抽帧秒数。先确认是否有意改序/对比，再用已有编辑工具返修；不得把读过候选视为已解决。',{**PID,'basis':{'enum':['timeline','draft']},'section':{'enum':['summary','issues','alignment']},'kind':{'enum':['script_order_candidate','caption_term_candidate','shot_product_candidate']},'take_id':S,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('render_engine_status','检测本机实际视频编码能力、FFprobe、LUT/增稳滤镜与字体。auto 模式 NVIDIA 编码检测失败后尝试 CPU。不读取客户素材、不调用模型，也不等于工程通过验收。refresh=true 重新检测，不改变正在执行的导出。',{'refresh':B},read=True),
  tool('agent_capabilities','查询 MCP 与内置 Agent 的工具、范围和推荐操作顺序。结果说明执行边界，不授予新的修改权限。',{'scope':{'enum':['inspect','labels','color','audio','full']}},read=True),
  tool('timeline_read','读取实际工程的分轨时间线。summary/scenes/captions/takes/listening/cues/exports 分页；旧导出不代表新修改已渲染。',{**PID,'section':{'enum':['summary','scenes','captions','takes','listening','cues','exports']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
@@ -371,6 +372,9 @@ def execute(name,args,job_runner):
     if name=='agent_history_read':
         from . import agent_history
         return agent_history.read(args)
+    if name=='content_audit':
+        from . import content_audit
+        return content_audit.read(args)
     if name=='workflow_read':return delivery.workflow_read(args)
     if name=='delivery_check':return delivery.check(args)
     if name=='review_update':return delivery.review_update(args)

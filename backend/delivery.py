@@ -183,6 +183,7 @@ def workflow_read(args):
         verification=narration_verification.read({'project_id':p['id']})
         if not verification['current']:next_steps.append('运行 narration_verify 重新识别实际精剪口播，再分页核对文字差异；不替代听审')
     if not p['scenes']:next_steps.append('完成 storyboard 编排并写入时间线')
+    if any(quality.get('content_audit',{}).get('counts',{}).values()):next_steps.append('运行 content_audit 定位文稿错序、型号拼写和镜头描述候选；核对后返修，有意改编需说明依据')
     if not quality['ready_for_render']:next_steps.append('处理 quality_check 中的错误')
     if quality['ready_for_render'] and not latest:next_steps.append('准备精剪并完整导出当前版本')
     if latest and not (checks or {}).get('file_verified'):next_steps.append('对当前完整成片运行 delivery_check')
