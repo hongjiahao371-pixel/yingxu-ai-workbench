@@ -121,6 +121,9 @@ def read(args):
     if section=='verification_takes':
         from . import narration_repair
         return narration_repair.read(p,result,args)
+    if section=='verification_gaps':
+        from . import narration_coverage
+        return narration_coverage.read(p,result,args)
     key={'verification_transcript':'transcript','verification_issues':'issues','verification_script':'script_coverage'}[section]
     rows=result[key];offset=args.get('offset',0);end=offset+args.get('limit',30)
     return brief|{'total':len(rows),'items':rows[offset:end],'next_offset':end if end<len(rows) else None}

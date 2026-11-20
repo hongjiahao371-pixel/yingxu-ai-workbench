@@ -35,6 +35,22 @@ def wait(rid):
 def start(p,**kw):return ar.start(p['id'],{'instruction':'只修改标识，检查结果','scope':'labels','request_limit':4,**kw},start_job)
 def op(p):return {'op':'update_scene','scene_id':p['scenes'][0]['id'],'patch':{'labels':[{'primary':'MR4BT','secondary':'80 W','x':.5,'y':.1}]}}
 
+def test_timeline_replacement_preserves_grade_for_same_source(project):
+    from backend import agent_api
+    shot = project['scenes'][0]
+    grade = {'profile': 'neutral', 'rgb_gains': [1.05,1,.98], 'midtone_delta': .02}
+    shot.update(finishing_grade=grade, exposure=.2, saturation=1.1)
+    core.save_project(project)
+    first = {key: shot[key] for key in ('id','asset_id','source_in')}
+    second = {**first, 'id': 'new-shot'}
+    agent_api.edit({'project_id': project['id'], 'scope': 'full', 'expected_revision': 0,
+                    'operations': [{'op': 'replace_timeline', 'scenes': [dict(first,frames=30,saturation=.95),dict(second,frames=30)]}]})
+    shots = core.get_project(project['id'])['scenes']
+    assert shots[0]['finishing_grade'] == grade
+    assert shots[0]['exposure'] == .2 and shots[0]['saturation'] == .95
+    assert 'finishing_grade' not in shots[1]
+
+
 def test_repeated_caption_read_returns_advice_without_forcing_mutation(project,monkeypatch):
     p=project;answers=[response('project_read',{'project_id':p['id'],'section':'caption_overview'},f'read{i}') for i in range(3)]+[{'content':'保留待复核'}]
     def reply(*a,**kw):return answers.pop(0),{}

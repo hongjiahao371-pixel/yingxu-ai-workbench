@@ -84,6 +84,12 @@ def test_export_target_continues_without_delivery_directory_and_renders(project,
     assert r['completion_target']=='export' and not r['delivery_directory']
     q=core.get_project(project['id'])
     assert q['exports'] and Path(q['exports'][-1]['path']).is_file()
+    from backend import export_scan
+    e=q['exports'][-1]
+    scan=export_scan.read({'project_id':q['id'],'export_id':e['id']})
+    assert scan['file_current'] and scan['project_current']
+    assert scan['frames_scanned']==round(e['duration']*q['fps'])
+    assert r['workflow']['delivery_check']['file_verified']
     assert r['workflow']['latest_export'] and not r['workflow']['deliveries']
     assert sum(e['kind']=='unfinished_continue' for e in r['events'])==1
 

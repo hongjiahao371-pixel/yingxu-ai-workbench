@@ -44,6 +44,10 @@ def findings(mapping,caps,resolve_caps=None):
                        'intentional':row['take'].get('intentional_repeat') is True,
                        'explanation':SCOPE,**extra})
     for i,row in enumerate(rows):
+        from .narration_local_review import timing_candidates
+        for anomaly in timing_candidates([{'words':row['tokens']}]):
+            if anomaly['kind']=='collapsed_word_timing_candidate':
+                add('source_collapsed_word_timing_candidate',row,word=anomaly['text'],seconds=anomaly['duration'],source_segments=[{'take_id':row['take']['take_id'],'start':anomaly['start'],'end':anomaly['end']}])
         # Adjacent repeated fragments can be hidden inside a single selected take.
         for match in re.finditer(r'(.{2,40}?)\1',row['text']):
             phrase=match.group(1)

@@ -67,13 +67,22 @@ def for_take(p,take,default):
 def timing_candidates(caps,start=None,end=None):
     rows=[]
     for cap in caps:
+        collapsed=[]
         for w in cap.get('words',[]):
             if (start is not None and w['end']<=start) or (end is not None and w['start']>=end):continue
             text=re.sub(r'[^\w\u4e00-\u9fff]','',w['text'])
             duration=w['end']-w['start']
+            if text and duration<=.002:
+                collapsed.append(w)
+            else:
+                if len(collapsed)>=3:
+                    rows.append({'start':collapsed[0]['start'],'end':collapsed[-1]['end'],'text':''.join(x['text'] for x in collapsed),'duration':round(collapsed[-1]['end']-collapsed[0]['start'],4),'kind':'collapsed_word_timing_candidate'})
+                collapsed=[]
             if text and duration>max(1.2,.35*len(text)):
                 rows.append({'start':w['start'],'end':w['end'],'text':w['text'],'duration':round(duration,4),
                              'kind':'local_word_timing_candidate'})
+        if len(collapsed)>=3:
+            rows.append({'start':collapsed[0]['start'],'end':collapsed[-1]['end'],'text':''.join(x['text'] for x in collapsed),'duration':round(collapsed[-1]['end']-collapsed[0]['start'],4),'kind':'collapsed_word_timing_candidate'})
     return rows
 
 
@@ -82,6 +91,27 @@ def summary(report):
         'segment_count':len(report['captions']),'text':''.join(c['text'] for c in report['captions']),
         'word_timing_candidates':timing_candidates(report['captions']),
         'timing_note':'候选只是异常字音时长，不自动证明重录。ASR可能把两遍重录合成一句并拉长单字时间；不能仅凭局部文字只有一遍否定实际剪后音轨的重复候选。有冲突时取更短、互不重叠窗口分别复核，再选完整一遍，不凭估计剪点。'}
+
+
+def signal_summary(audio,start):
+    """Measured quiet spans supplement ASR clocks; never speech segmentation."""
+    import numpy as np
+    import soundfile as sf
+    x,sr=sf.read(str(audio),dtype='float32',always_2d=True)
+    step=max(1,round(sr*.01));n=len(x)//step
+    if not n:return {'quiet_spans':[],'scope':'录音太短，没有完整测量窗'}
+    # Measure all channels without cancellation from a stereo downmix.
+    blocks=x[:n*step].reshape(n,step,x.shape[1]);rms=np.sqrt(np.mean(blocks**2,axis=(1,2)))
+    quiet=rms<10**(-50/20);spans=[];lo=None
+    for i,value in enumerate([*quiet,False]):
+        if value and lo is None:lo=i
+        if not value and lo is not None:
+            if (i-lo)*step/sr>=.04:
+                spans.append({'start':round(start+lo*step/sr,6),'end':round(start+i*step/sr,6),
+                              'rms_dbfs':round(float(20*np.log10(max(float(np.sqrt(np.mean(rms[lo:i]**2))),1e-9))),1)})
+            lo=None
+    return {'window_seconds':step/sr,'quiet_threshold_dbfs':-50,'quiet_spans':spans,
+            'scope':'真实录音每10毫秒RMS、至少40毫秒低电平区间。弱辅音也可能低电平；这些不是自动安全剪点，须与前后字音、局部识别和实际导出一起核对。'}
 
 
 def review(pid,task,start,seconds,revision):
@@ -118,6 +148,7 @@ def read(args):
     p=core.get_project(args['project_id']);rid=args.get('review_id');offset=args.get('offset',0);limit=args.get('limit',30)
     if rid:
         report=load(p,rid);rows=report['captions'];base=summary(report)
+        base['signal']=signal_summary(folder(p['id'])/(rid+'.wav'),report['start'])
     else:
         rows=[];base={'project_id':p['id'],'scope':SCOPE}
         for path in sorted(folder(p['id']).glob('*.json'),key=lambda x:x.stat().st_mtime,reverse=True):

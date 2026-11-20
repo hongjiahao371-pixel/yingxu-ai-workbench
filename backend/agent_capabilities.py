@@ -8,6 +8,7 @@ def read(args):
         'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
         'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},
         'workflows':{
+            'repair_finished':['记录当前实际精剪版本号','narration_source_verify 获取原音字音与低电平区间','production_release；narration_patch修订并narration_compile','finishing_reconform显式修订组选段、先dry_run再保存','narration_verify与整篇文稿核对，修订组字幕重新确认','逐镜头核对新增句子的产品语义、production_prepare、完整导出复查'],
             'spoken_repair':['narration_verify','narration_read(section=verification_takes)按优先级找同段线索','narration_read(section=verification_takes,take_id=...)对照显示字幕、实际ASR字音与文稿候选','疑似原音问题先narration_source_verify；复核窗口可能包含保留范围外的重录，先核对实际边界','字幕文字错用captions_refine；时间错位用captions_rebuild_take显式字音分组','实际重录须改原音选段并重新编译；不能用字幕修正代替','重新narration_verify与实际局部导出，记录未解决项'],
             'reorder_finished':['保存修订前版本号','production_release','narration_patch(move_take,reset_timeline=true)','narration_compile','finishing_reorder(dry_run=true/false)','captions_refine/content_audit/实际局部预览','production_prepare 后完整导出并复查'],
             'content':['narration_patch 选段后 content_audit(basis=draft)','核对文稿行与 take_context 再 move_take/set_take_text','编排后 content_audit(basis=timeline)','inspect_frame 核对素材描述冲突后返修，不自动换镜头'],

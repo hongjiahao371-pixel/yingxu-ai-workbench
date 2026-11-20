@@ -156,7 +156,7 @@ def model_step(r,messages,tools=None,vision=False):
 
 def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
-    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take'})
+    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform'})
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
     if scope in ('full','labels'):names.add('visual_edit')
@@ -240,6 +240,32 @@ def execution_arguments(r,call):
     return args
 
 
+def wait_local_job(r, name, args, job_runner, stop):
+    result=agent_api.execute(name,args,job_runner)
+    r['child_job']=result['job_id'];save(r)
+    try:
+        while True:
+            if stop.is_set():core.cancel_job(result['job_id'])
+            current=agent_api.execute('job_status',result,job_runner)
+            if current['status'] not in ('running','queued'):return current
+            stop.wait(.4) if not stop.is_set() else time.sleep(.15)
+    finally:
+        r['child_job']=None
+        r['observed_revision']=core.get_project(r['project_id'])['revision']
+        save(r)
+
+
+def check_full_export(r, entry, job_runner, stop):
+    args={'project_id':r['project_id'],'export_id':entry['id']}
+    log(r,'export_postflight','已导出当前完整成片，正在检查实际视频帧与文件。')
+    scan=wait_local_job(r,'run_job',{**args,'kind':'export_scan'},job_runner,stop)
+    if scan['status']!='done':
+        return {'status':scan['status'],'message':scan.get('message','成片画面扫描未完成')}
+    check=agent_api.execute('delivery_check',args,job_runner)
+    return {'status':'scanned','scan':scan['result'],'file_verified':check['file_verified'],
+            'blockers':check['blockers'],'next':'用 export_scan_read 定位候选，用 inspect_frame 查看实际画面。'}
+
+
 def execute_step(r,call,job_runner,stop):
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')
     function=call.get('function') or {};name=function.get('name','');args=execution_arguments(r,call)
@@ -247,16 +273,17 @@ def execute_step(r,call,job_runner,stop):
     if core.get_project(r['project_id'])['revision']!=r['observed_revision']:raise ValueError('工程已被其他操作修改，请停止后核对版本再继续。')
     if name=='agent_history_read':return agent_history.read(dict(args,run_id=r['id']),active=r)
     if name in ('run_job','project_package','editor_handoff'):
-        result=agent_api.execute(name,args,job_runner);r['child_job']=result['job_id'];save(r)
-        while True:
-            if stop.is_set():core.cancel_job(result['job_id'])
-            current=agent_api.execute('job_status',result,job_runner)
-            if current['status'] not in ('running','queued'):break
-            stop.wait(.4) if not stop.is_set() else time.sleep(.15)
-        r['child_job']=None;r['observed_revision']=core.get_project(r['project_id'])['revision'];save(r)
+        current=wait_local_job(r,name,args,job_runner,stop)
         if current['status']!='done':raise ValueError(current.get('message') or '本地任务未完成')
-        return {'status':'done','job_id':result['job_id'],'result':current['result'],'revision':r['observed_revision']}
-    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','visual_edit','sound_library_use') and not args.get('dry_run'):
+        result={'status':'done','job_id':current['id'],'result':current['result'],'revision':r['observed_revision']}
+        if (name=='run_job' and args.get('kind')=='render' and r.get('completion_target')=='export'
+                and current['result'].get('kind')=='完整成片' and not stop.is_set()):
+            try:
+                result['postflight']=check_full_export(r,current['result'],job_runner,stop)
+            except Exception as exc:
+                result['postflight']={'status':'error','message':clean(exc)[:1800]}
+        return result
+    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','finishing_reconform','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','visual_edit','sound_library_use') and not args.get('dry_run'):
         checked=agent_api.execute(name,dict(args,dry_run=True),job_runner)
         if name not in ('storyboard_assign','storyboard_retime') and checked.get('can_apply') is False:raise ValueError(core.dump(checked.get('issues') or '本次操作尚不能应用，请查看干运行结果'))
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')
@@ -410,12 +437,15 @@ def start(pid,body,job_runner):
     prompt+=' 口播编译后运行本地 narration_verify，随后分页读取 narration_read(verification_issues/verification_script)；这是实际剪后音轨的重新识别，不能用计划字幕检查代替。差异可能由识别造成，应查原始字音、mapping 与实际音轨，禁止仅改字幕消掉问题。复核没有听觉感知，不能宣称已通听。修改口播后重新运行，不能沿用旧结果。局部ASR也会吞掉重录并把它们合进一个长时单字。word_timing_candidates只是线索；不能因为刚改过、局部文字只有一遍或没有听觉证据就判定剪后重复为慢读误判。发生冲突，用更短且互不重叠的原音窗口分别识别尝试，按新证据选择完整一遍。一次take_context读取一个问题及邻段，立即保存少量修订，不堆叠全篇数组。'
     prompt+=' 用户指定 delivery_directory 时，检查当前完整导出后可用 deliver_export 复制到该目录，不能换位置。局部标识/调色任务也可以完整 render，不能因此扩大修改范围。若用户只要预览则不要额外整片渲染或复制。复制前先 workflow_read 核对已有交付，避免重复复制；失败保持未交付，不得绕过版本、文件或问题检查。复制不是审美和听感验收。未指定目录则报告导出位置，不自行选择。'
     prompt+=' 每次回复最多8个工具调用；读取工具返回的真实素材时长，inspect_frame 的 seconds 必须小于时长。保存字幕校正不会补回漏掉的音频，必须核对选段实际包含的逐字首尾。'
-    prompt+=' completion_target=export 表示用户明确要求持续推进到当前工程完整导出，不能只汇报阶段计划就结束；仍遵守修改范围、请求预算、停止指令和错误保护。只生成预览不满足该目标，导出不等于听审或客户验收。completion_target=review 保留普通任务结束方式。该目标不授权复制到其他目录。'
+    prompt+=' completion_target=export 表示持续推进到当前工程完整导出。完整 render 自动附上实际成片诊断 postflight；读取候选并抽帧，确认的问题修订后重新导出。扫描失败或未执行须如实报告。仍遵守修改范围、请求预算、停止和错误保护。只生成预览不满足该目标，导出不等于听审或客户验收。completion_target=review 保留普通任务结束方式。该目标不授权复制到其他目录。'
     from .agent_progress import INSTRUCTION
     prompt+=INSTRUCTION
     prompt+=' 已完成精剪的工程只修口播错序时，先保存旧精剪版本号，production_release 后显式 move_take，再 narration_compile；用 finishing_reorder 按真实原音映射恢复原画面、字幕和声音设计，先 dry_run 再保存。不要重新编排整片来修两句话。工具拒绝跨切口标识或音效时，读取具体镜头处理，不能删掉全部标识/配乐来绕过。恢复后检查边界、content_audit 和实际口播复核，并做局部预览；有未解决项保持 review。'
     prompt+=' 全文字幕校对使用project_read(caption_overview,limit=20)，无逐字大数组。每页核对后立即用captions_refine(reflow=false)保存已确认的少量修正，再读下一页；不确定的原音/参数另记progress_record(status=needs_review)。不能先反复读取全文而迟迟不保存。内容候选是待判断差异，不以清零为目标。'
     prompt+=' 剪后口播核对优先narration_read(verification_takes,limit=8)，按优先队列逐段查看；再带take_id读取同段完整字幕、剪后识别、文稿候选、原音复查范围与既有证据，避免在零散差异间来回翻。包内source_review_excerpts显示原音局部识别在保留范围内的完整字音，边界字音另列；对照差异，不默认剪后识别正确。疑似重录或漏句先用原音短窗口复查，不只修改字幕。若原音正确而字幕时间严重错位，用captions_rebuild_take按核对包words的半开索引分组，明确完整文字，不估计时间；每次保存后narration_verify刷新依据，已有已确认文字不得无故退回旧ASR错字。'
+    prompt+=' cut_edge_candidates来自实际编译时的原音10毫秒电平。ASR文字齐全不能证明字尾未切断：有声边界需要查看原音短窗的signal与前后字音。只有确认是尾音延续、且下一个语句尚未开始，才把剪点置于相邻低电平；相邻原片选段共享边界应同时调整，避免重复样本或把尾音留到下一句。不要仅凭RMS自动删字或移动有意连读剪点。完整局部复核窗口需包含新选段，旧ASR把停顿记在下一字内时用适当的新局部复核澄清，不盲改时间。'
+    prompt+=' 非整视频帧剪点或补回完整原音句子，使用finishing_reconform。先记录当前有实际精剪的source_revision，production_release后narration_patch修订并编译，显式分组迁移精剪；不能为了适配视频帧截断字音。原始ASR连续多个字零时长、一个字拖长数秒、字幕有整句而剪后ASR没有，都要局部原音核对，不可用字幕文字当作声音存在的证据。修订后继续全篇核对并完整导出，局部预览仅用于检查修订位置。'
+    prompt+=' 全篇完整性还必须检查narration_read(section=verification_gaps)：整句被漏选时并没有take_id，只看已有选段队列会漏掉。它给原音中较强匹配、剪后较弱匹配的文稿行和前后选段线索；候选不是漏句定论，核对原音后决定，不按文字相似度自动补句。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
        'created':core.now(),'updated':core.now(),'status':'queued','message':'等待开始','requests':0,'request_limit':limit,'usage':[],'events':[],'delivery_directory':destination,

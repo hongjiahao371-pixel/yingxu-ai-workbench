@@ -85,6 +85,8 @@ TOOLS=[
       {**PID,'section':{'enum':['summary','decisions','requirements']},'state':{'enum':['all','pending','stale','preserved']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':12}},['project_id'],True),
  tool('finishing_retime','口播局部重录修订后恢复旧精剪层。仅支持同一原音、相同take顺序与试听、一个take的句首按整30fps帧缩短；必须已用原生narration_compile生成新音轨且新时间线为空。source_revision指定修订前当前工程的实际精剪版本。按真实旧镜头恢复调色、标识、已校正字幕、配乐与音效，不按旧storyboard草案。跨镜头删点、锁定/隐私遮挡、其他改音或来源变化会拒绝。先dry_run=true检查，再false保存；之后production_prepare重新混音、预览剪点和完整导出。不是听审通过。',
       {**REV,'source_revision':I,'dry_run':B},['project_id','expected_revision','source_revision']),
+ tool('finishing_reconform','采样级口播修订后恢复实际精剪层，支持一段替换为多段完整原音。先原音局部复查，修改narration选段并narration_compile；新时间线须为空。groups明确old_take_id与按顺序new_take_ids，所有变化必须列出，新选段均须source_review_id及reason；未修订口播/试听来源顺序保持不变。仅需调整试听响度时，先按实际测量用narration_patch(set_inserts)指定固定gain_db并重新编译；groups=[]，listening_gains逐项给index(0起)、before_db、after_db、reason，必须与新旧真实编译匹配。未列出的增益禁止改变；不自动归一化，不改变录音内部音乐/噪声比例，漏音差异测试应保留原电平。按真实新编译时钟迁移画面、字幕、标识、调色、BGM、音效；只把画面边界取整到帧，不把口播剪点取整或变速。镜头原速延长尾部若超原素材则拒绝；修订组用新字幕，不继承可能掩盖漏句的旧字幕。先dry_run再保存，之后narration_verify/字幕校正/production_prepare/完整导出复核。',
+      {**REV,'source_revision':I,'groups':{'type':'array','maxItems':100,'items':obj({'old_take_id':S,'new_take_ids':{'type':'array','minItems':1,'maxItems':30,'items':S}},['old_take_id','new_take_ids'])},'listening_gains':{'type':'array','maxItems':200,'items':obj({'index':I,'before_db':{'type':'number','minimum':-30,'maximum':12},'after_db':{'type':'number','minimum':-30,'maximum':12},'reason':{'type':'string','minLength':1,'maxLength':800}},['index','before_db','after_db','reason'])},'dry_run':B},['project_id','expected_revision','source_revision','groups']),
  tool('captions_refine','只修改显示字幕，保留已编译音轨、镜头和试听位置。先 dry_run=true：reflow 默认 true，仅用已有原始或局部ASR字音拆长句，不按字数估时；无法可靠对应的字幕列入 unresolved。可分批 replacements 修正错字，每项 index、expected_text、text，编号来自 project_read(captions)；每次分段后须重读编号。原生精剪已准备也能使用，不需重编口播或重混音。默认干运行，保存需 dry_run=false。renderable=false 表示仍有过长字幕需处理，不能宣称通过。',
       {**REV,'dry_run':B,'reflow':B,'replacements':{'type':'array','maxItems':50,'items':obj({'index':I,'expected_text':S,'text':S},['index','expected_text','text'])}},['project_id','expected_revision']),
  tool('progress_read','读取跨请求、上下文整理与任务接续保留的工作决定。current表示关联剪点和来源仍一致，不是听审或交付通过。已决定且current的事项仅在新证据冲突时重查；stale需要重查。按key/phase筛选。',
@@ -136,7 +138,7 @@ TOOLS=[
  tool('narration_audition','返回原始或精剪口播的实际 MP3 片段，用于核对重录和剪点。没有音频感知能力时不得声称听过。',
       {**PID,'source':{'enum':['original','compiled']},'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':30}},['project_id','start'],True),
  tool('narration_read','剪后核对先verification_takes分页查看优先队列，带take_id获取同段字幕、实际剪后ASR字音、文稿候选和原音复查范围。priority不是错误定论或验收。查找已选口播段尾或试听插入位置优先 draft_overview(query=关键词)：返回简洁的实际保留文字、take_id及原始index；按next_offset分页，需要全部详情再draft_takes(offset=item.index,limit=1)。不要反复加载全部原始选段与理由。局部重录优先 take_context(take_id,review_id,start,seconds<=30)：单包给当前选段、邻段、已存局部证据及字音[start,end,text]，每读一处即保存少量修改再取下一处，不要批量堆叠全部字音导致遗忘。长口播先读 transcript_overview：完整句段文字、原始时间及 index，不携带庞大逐字数组；严格按 next_offset 分页，每批核对后 narration_patch 保存，不能把读过当作剪完。需要局部断句时用 transcript(offset=index,limit=1) 取该句全部字音时间。summary 返回草案计数；draft_takes/draft_inserts/draft_sources/draft_warnings 分页取回。duplicates 是重录候选；mapping/cut_reviews 是已编译版本。audit 核对计划文字并给出 source_repeat_candidate/source_restart_candidate/source_pause_candidate/source_word_timing_candidate：这些来自保留区间的原始字音，字幕覆盖不能掩盖，候选不等于听审定论；narration_verify 后 verification/verification_transcript/verification_issues/verification_script 返回实际音轨复核。原始字音时钟异常时run_job(narration_source_verify,start,seconds<=30,expected_revision)做本地局部复查；source_reviews按review_id读取精确原音时钟，需用upsert_take显式填source_review_id及reason才能采用该证据。它不修改原始识别或现有选段。识别差异不是确定漏字，不冒充听审。',
-      {**PID,'section':{'enum':['summary','transcript_overview','transcript','duplicates','mapping','audit','draft_takes','draft_inserts','draft_sources','draft_warnings','cut_reviews','verification','verification_transcript','verification_issues','verification_script','verification_takes','source_reviews','take_context','draft_overview']},'query':S,'review_id':S,'take_id':S,'start':N,'seconds':{'type':'number','minimum':0.2,'maximum':30},'basis':{'enum':['draft','compiled']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+      {**PID,'section':{'enum':['summary','transcript_overview','transcript','duplicates','mapping','audit','draft_takes','draft_inserts','draft_sources','draft_warnings','cut_reviews','verification','verification_transcript','verification_issues','verification_script','verification_takes','verification_gaps','source_reviews','take_context','draft_overview']},'query':S,'review_id':S,'take_id':S,'start':N,'seconds':{'type':'number','minimum':0.2,'maximum':30},'basis':{'enum':['draft','compiled']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('narration_plan','从原始口播选择完整 take，编排句后试听。先 dry_run 检查，再保存；用 run_job(kind=narration_compile, expected_revision=最新版本) 真正裁切并重排字幕。已有画面需要 reset_timeline=true；旧版保留。',
       {**REV,'takes':{'type':'array','minItems':1,'maxItems':2000,'items':TAKE},
        'inserts':{'type':'array','maxItems':200,'items':obj({'after_take_id':S,**INSERT_FIELDS},['after_take_id','asset_id','source_in','product'])},'reset_timeline':B,'dry_run':B},['project_id','expected_revision','takes']),
@@ -211,6 +213,7 @@ def validate_arguments(name,args):
             details.append(where+'：'+error.message[:300])
         if len(errors)>8:details.append('还有其他参数问题；请按工具 schema 一并核对。')
         raise ValueError('工具参数无效：'+'；'.join(details))
+    if name=='finishing_reconform' and not args.get('groups') and not args.get('listening_gains'):raise ValueError('明确提供修订选段组或试听增益')
 
 def project_patch(q,patch):
     patch=copy.deepcopy(patch)
@@ -270,12 +273,20 @@ def edit(args):
                     if not isinstance(rows,list) or not 1<=len(rows)<=5000:raise ValueError('时间线需要 1 到 5000 个镜头')
                     from .intelligence import make_scene
                     scenes=[]
+                    previous_scenes={scene['id']:scene for scene in q['scenes']}
                     for row in rows:
                         if row.get('redactions'):raise ValueError('替换时间线后需要用实际精剪预览重新设置遮挡')
                         if set(row)-SCENE_FIELDS-{'id','frames','subtitle'}:raise ValueError('镜头含不支持的字段')
                         if not isinstance(row.get('frames'),int) or row['frames']<=0:raise ValueError('镜头帧数必须是正整数')
                         s=make_scene({'frames':row['frames'],'text':row.get('subtitle','')},row['asset_id'],row.get('source_in',0))
-                        s.update(copy.deepcopy(row));scenes.append(s)
+                        s.update(copy.deepcopy(row))
+                        previous=previous_scenes.get(s['id'])
+                        if previous and previous['asset_id']==s['asset_id'] and 'finishing_grade' in previous:
+                            s['finishing_grade']=copy.deepcopy(previous['finishing_grade'])
+                            for field in ('exposure','saturation','denoise','stabilize'):
+                                if field in previous and field not in row:
+                                    s[field]=previous[field]
+                        scenes.append(s)
                     if len({s['id'] for s in scenes})!=len(scenes):raise ValueError('镜头编号重复')
                     q['scenes']=scenes
                 else:
@@ -405,6 +416,9 @@ def execute(name,args,job_runner):
     if name=='finishing_retime':
         from . import finishing_retime
         return finishing_retime.retime(args)
+    if name=='finishing_reconform':
+        from . import finishing_reconform
+        return finishing_reconform.reconform(args)
     if name=='finishing_reorder':
         from . import finishing_reorder
         return finishing_reorder.reorder(args)

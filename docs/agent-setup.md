@@ -12,7 +12,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 70 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 71 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -114,3 +114,5 @@ python -X utf8 -m pytest tests/test_agent_studio_integration.py -q
 详细交接字段见 [项目交接单](project-handoff-v0.16.md)。
 
 本机导出检测与 CPU / NVIDIA 选择说明见 [导出环境](render-engine-v0.19.2.md)。该检查不调用模型。工具集合由运行服务返回，不依赖说明中的固定数量。
+
+0.19.6 的 `finishing_reconform` 支持修剪字音和补回完整句子后恢复既有调色、镜头、字幕、标识、BGM 与音效。先保存原音局部核对依据、修改选段、真实编译，再以 `groups` 明确新旧选段对应，干运行后提交。若一句拆成多段，原句后试听须明确移到最后一段之后；工具会拒绝夹在段落中间的试听。实际剪后复核还要分页读取 `narration_read(section=verification_gaps)`，检查没有 take_id 的整句漏选候选。详见[全片返修](full-film-repair-v0.19.6.md)。

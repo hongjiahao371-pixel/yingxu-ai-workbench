@@ -129,6 +129,20 @@ def test_pending_review_source_is_not_silently_treated_as_spoken_truth(project):
     q=copy.deepcopy(p);q['script']='文稿改动';core.save_project(q)
     assert not verify.read({'project_id':p['id'],'section':'verification_takes'})['current']
 
+
+def test_real_voiced_cut_is_visible_even_when_asr_text_matches(project):
+    p=project;r=repair.report(p);before=copy.deepcopy(p)
+    rows,_=repair.rows_for(p,r);second=next(x for x in rows if x['take_id']=='t1')
+    assert second['text_similarity']==1 and second['priority']==3
+    assert {x['edge'] for x in second['cut_edge_candidates']}=={'head','tail'}
+    assert all(x['rms_dbfs']>-40 for x in second['cut_edge_candidates'])
+    assert p==before  # A detector cannot silently move a deliberate cut.
+    q=copy.deepcopy(p)
+    for cut in q['voice_compilation']['cut_reviews']:
+        for edge in cut['edge_metrics'].values():edge.update(quiet=True,rms_dbfs=-70)
+    rows,_=repair.rows_for(q,r)
+    assert not any(x['cut_edge_candidates'] for x in rows)
+
 def test_real_prepared_export_changes_subtitles_keeps_locked_mix(project,tmp_path):
     from PIL import Image
     import cv2
