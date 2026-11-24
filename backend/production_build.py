@@ -80,6 +80,8 @@ def preflight(p):
     if any(content['counts'].values()):issues.append({'severity':'review','code':'content_candidates','text':'文稿顺序、型号拼写或镜头描述存在候选；先 content_audit 逐项核对，再决定是否渲染。','counts':content['counts']})
     from .caption_layout import issues as caption_issues
     issues.extend(caption_issues(p.get('captions',[]),p.get('caption_size',48)))
+    from . import sound_coverage
+    coverage=sound_coverage.report(p);issues.extend(coverage['issues'])
     def error(text):issues.append({'severity':'error','text':text})
     if p.get('suspended_sound_design'):error('声音方案仍在暂存，先完成镜头修改并 sound_plan(action=restore,cues=[]) 恢复，不能遗漏原配乐音效导出')
     if p.get('production'):error('已有精剪计划。修改源时间线前先返回编辑；已有导出与历史版本会保留。')
@@ -107,12 +109,10 @@ def preflight(p):
             plan=timeline_plan(p);pr.validate(plan,p)
             for path in input_paths(p):stamps.append(pr.stamp(path))
         except (ValueError,KeyError,OSError,TypeError) as e:error(str(e))
-    music=(p.get('sound_design') or {}).get('music',{'mode':'selected'})
-    if not p.get('music') and music['mode']=='selected' and p['audio_mode']!='mixed':issues.append({'severity':'review','text':'尚未选择 BGM，本次不会凭空生成配乐。'})
     issues.append({'severity':'review','text':'按已选镜头、LUT 和调色参数制作；仍需核对镜头语义、曝光与真实声音。'})
     return {'revision':p['revision'],'can_prepare':not any(x['severity']=='error' for x in issues),'issues':issues,
             'scenes':len(p['scenes']),'continuous_groups':len(plan['continuity_groups']) if plan else 0,'listening':len(p.get('listening',[])),
-            'duration':pos/p['fps'],'dependencies':stamps,'requires_external_project_script':False}
+            'duration':pos/p['fps'],'dependencies':stamps,'requires_external_project_script':False,'music_coverage':sound_coverage.summary(coverage)}
 
 
 def read(args):return preflight(core.get_project(args['project_id']))

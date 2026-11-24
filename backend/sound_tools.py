@@ -4,7 +4,7 @@ import base64,copy,io,math
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from . import core,media,sound_design as sd
+from . import core,media,sound_design as sd,sound_coverage
 
 LIBRARY=[{'type':k,'seconds':len(sd.synth_effect(k))/sd.SR,'suggested_use':use}
          for k,use in zip(sd.KINDS,('按键或接口点击','大幅移动或转场','轻量标识进入','确认与重点揭示','章节落点','文字逐步呈现'))]
@@ -56,7 +56,24 @@ def save_plan(args):
             if args.get('dry_run'):return dict(result,dry_run=True)
             if q==p:return dict(result,changed=False)
             core.commit_change(p,q,'暂存声音方案以编辑镜头');return dict(result,revision=q['revision'],changed=True)
-        if action=='restore':
+        if action=='fill_gaps':
+            old=sd.current_design(p)
+            if p.get('suspended_sound_design') or not old or old.get('origin')!='agent_explicit' or old.get('music',{}).get('mode')!='segments':
+                raise ValueError('仅能补齐当前有效的分段配乐方案；先恢复过期/暂存方案。无配乐或完整混音不能擅自补齐。')
+            if args.get('cues'):raise ValueError('fill_gaps 只传 cues=[]，原有音效由工具保留，不能同时修改')
+            music=args.get('music',{})
+            if set(music)-{'mode','segments'} or music.get('mode')!='segments':raise ValueError('fill_gaps 需要 music.mode=segments，只填写新增配乐片段')
+            additions,_=music_segments(p,music.get('segments',[]))
+            if not additions:raise ValueError('请填写需要补入缺口的配乐片段')
+            gaps=sound_coverage.report(p)['gaps']
+            for row in additions:
+                lo,hi=round(row['start']*sd.SR),round(row['end']*sd.SR)
+                if not any(round(g['start']*sd.SR)<=lo<hi<=round(g['end']*sd.SR) for g in gaps):
+                    raise ValueError('新增配乐必须完整位于未配乐缺口内，不能覆盖原配乐或试听；请重新 sound_read(section=coverage)')
+            args={**args,'cues':copy.deepcopy(old['cues']),
+                  'music':{'mode':'segments','segments':copy.deepcopy(old['music']['segments'])+additions},
+                  'summary':args.get('summary',old.get('summary','补齐配乐缺口'))}
+        elif action=='restore':
             old=p.get('suspended_sound_design')
             if not old:raise ValueError('没有暂存的声音方案')
             if p.get('sound_design'):raise ValueError('已有新声音方案，不能直接恢复覆盖')
@@ -91,6 +108,7 @@ def save_plan(args):
         d['plan_id']=sd._h(d);q['sound_design']=d;q['auto_sfx']=False
         q.pop('suspended_sound_design',None)
         result={'revision':p['revision'],'can_apply':True,'cues':len(cues),'music_mode':mode,'music_segments':len(rows),
+                'coverage':sound_coverage.summary(sound_coverage.report(q)),
                 'listening_windows_muted':len(p.get('listening',[])),
                 'note':'配乐分段替换默认配乐，总增益和口播避让仍生效；试听窗口保持原录音。'}
         if args.get('dry_run'):return {**result,'dry_run':True}
@@ -101,12 +119,19 @@ def save_plan(args):
 def read(args):
     p=core.get_project(args['project_id']);section=args.get('section','summary')
     base={'project_id':p['id'],'revision':p['revision']}
+    coverage=sound_coverage.report(p) if section in ('summary','coverage') else None
+    if section=='coverage':
+        offset=args.get('offset',0);end=offset+args.get('limit',30);rows=coverage['gaps']
+        return {**base,**sound_coverage.summary(coverage),'issues':coverage['issues'],
+                'listening_windows':coverage['listening_windows'],
+                'total':len(rows),'items':rows[offset:end],'next_offset':end if end<len(rows) else None}
     if section=='summary':
         design=sd.current_design(p)
         return {**base,'audio_mode':p['audio_mode'],'locked':bool(p.get('production')),
                 'selected_music':p.get('music'),'music_db':p['music_db'],'sfx_db':p['sfx_db'],
                 'auto_sfx':p.get('auto_sfx'),'design':p.get('sound_design'),'design_valid':bool(design),
                 'suspended_design':p.get('suspended_sound_design'),
+                'coverage':sound_coverage.summary(coverage),
                 'listening':p.get('listening',[]),'library':LIBRARY,
                 'audition':'sound_audition 返回真实 WAV 和实测电平；无音频感知不能声称已回听。'}
     if section=='assets':

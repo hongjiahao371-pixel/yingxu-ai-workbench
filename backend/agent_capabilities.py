@@ -8,6 +8,7 @@ def read(args):
         'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
         'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},
         'workflows':{
+            'diagnostics':['diagnostic_read(status=actionable) 读取当前候选与依据','diagnostic_update 逐项登记 needs_fix / deferred / not_an_error 及具体理由','确认问题使用实际编辑工具返修，再重跑原音/内容/成片检查；不允许手写 fixed','新导出或依据变化重新判断；待复核仍是未解决，不冒充验收通过'],
             'repair_finished':['记录当前实际精剪版本号','narration_source_verify 获取原音字音与低电平区间','production_release；narration_patch修订并narration_compile','finishing_reconform显式修订组选段、先dry_run再保存','narration_verify与整篇文稿核对，修订组字幕重新确认','逐镜头核对新增句子的产品语义、production_prepare、完整导出复查'],
             'spoken_repair':['narration_verify','narration_read(section=verification_takes)按优先级找同段线索','narration_read(section=verification_takes,take_id=...)对照显示字幕、实际ASR字音与文稿候选','疑似原音问题先narration_source_verify；复核窗口可能包含保留范围外的重录，先核对实际边界','字幕文字错用captions_refine；时间错位用captions_rebuild_take显式字音分组','实际重录须改原音选段并重新编译；不能用字幕修正代替','重新narration_verify与实际局部导出，记录未解决项'],
             'reorder_finished':['保存修订前版本号','production_release','narration_patch(move_take,reset_timeline=true)','narration_compile','finishing_reorder(dry_run=true/false)','captions_refine/content_audit/实际局部预览','production_prepare 后完整导出并复查'],
@@ -16,7 +17,7 @@ def read(args):
             'resume':['workbench_status','project_handoff','project_read(section=editing_rules)','timeline_read'],
             'style':['style_pack_list','style_pack_apply(dry_run=true)','style_pack_apply(dry_run=false)','run_job(kind=timeline_preview)','revision_diff'],
             'review':['workflow_read','review_context','inspect_frame','visual_edit / production_edit','run_job(kind=timeline_preview)','revision_diff'],
-            'transfer':['project_package / editor_handoff','job_status（外部 Agent）','project_import_package(dry_run=true)'],
+            'transfer':['editor_formats 查询格式与限制及 client_checks 的实机版本验证范围；不能把短片验证当成本项目验收','editor_handoff(target=premiere/resolve/jianying/otio, mode=source/finished)','job_status 等待 done，读取报告与目录','剪映 11.8 保存后会加密，交接时保留原始明文副本；加密工程不直接回导','editor_import(dry_run=true) 检查外部工程','editor_import(dry_run=false, inspection_token=本次凭据) 创建独立副本；job_status 到 done 后再切换新项目','映序工程整体迁移仍使用 project_package / project_import_package'],
             'evaluation':['用户先在界面确认目标并创建试验副本','在副本完成编辑与实际导出','evaluation_check']},
         'rules':[
             'MCP 暴露通用工具；外部宿主负责遵守用户授权和所选范围，工程层仍检查版本、来源、锁定与人工保护。',

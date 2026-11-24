@@ -6,7 +6,7 @@ from fractions import Fraction
 from collections import Counter
 import cv2,numpy as np
 from scipy.ndimage import gaussian_filter1d
-from . import core,media,production as pr,production_graphics as graphics,runtime,render_engine
+from . import core,media,production as pr,production_graphics as graphics,runtime,render_engine,render_identity
 
 def sources(m):
     groups={g['id']:g for g in m.get('continuity_groups',[])};result={}
@@ -26,7 +26,7 @@ def base_key(m,s):
     data={'engine':pr.ENGINE,'source':d,'asset':a,'source_in':s['source_in'],'frames':s['end_frame']-s['start_frame'],'crop':s.get('crop'),'lut':next(x for x in m['dependencies'] if x['path']==str(Path(lut).resolve())) if lut else None}
     if 'fit' in s:data['fit']=s['fit']
     if a.get('kind')=='image':data['still_compositor']=1
-    data['renderer_build']=runtime.BUILD_ID
+    data['visual_renderer']=render_identity.signature()
     data['encoding']=render_engine.profile(18 if a.get('kind')=='graphic' else 15)
     return pr.digest(data)
 

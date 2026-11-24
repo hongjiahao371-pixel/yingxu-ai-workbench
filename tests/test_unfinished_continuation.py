@@ -75,12 +75,22 @@ def test_resume_explicit_feedback_clears_previous_stall(project,monkeypatch,tmp_
 
 def test_export_target_continues_without_delivery_directory_and_renders(project,monkeypatch):
     from pathlib import Path
+    from backend import agent_api
+    agent_api.execute('sound_plan',{'project_id':project['id'],'expected_revision':project['revision'],
+        'cues':[],'music':{'mode':'none'},'summary':'本测试明确不配背景音乐'},None)
     replies=[{'content':'已经完成阶段检查，下一步导出。'},
              response('run_job',{'project_id':project['id'],'kind':'render'}),
+             response('sound_read',{'project_id':project['id'],'section':'coverage'},'coverage'),
+             response('export_scan_read',{'project_id':project['id'],'export_id':'LATEST'},'scan'),
              {'content':'完整导出结束，画面声音仍需检查。'}]
-    monkeypatch.setattr(ar,'request_model',lambda *args:(replies.pop(0),{}))
+    def model(*args):
+        row=replies.pop(0)
+        if row.get('tool_calls') and row['tool_calls'][0]['id']=='scan':
+            row=response('export_scan_read',{'project_id':project['id'],'export_id':core.get_project(project['id'])['exports'][-1]['id']},'scan')
+        return row,{}
+    monkeypatch.setattr(ar,'request_model',model)
     r=wait(start(project,scope='full',completion_target='export',request_limit=None)['id'])
-    assert r['requests']==3 and r['status']=='review'
+    assert r['requests']==5 and r['status']=='review'
     assert r['completion_target']=='export' and not r['delivery_directory']
     q=core.get_project(project['id'])
     assert q['exports'] and Path(q['exports'][-1]['path']).is_file()
@@ -92,6 +102,7 @@ def test_export_target_continues_without_delivery_directory_and_renders(project,
     assert r['workflow']['delivery_check']['file_verified']
     assert r['workflow']['latest_export'] and not r['workflow']['deliveries']
     assert sum(e['kind']=='unfinished_continue' for e in r['events'])==1
+    assert r['finish_checks']['complete'] and not r['finish_checks']['full_visual_review']
 
 
 def test_export_target_respects_finite_budget_and_persists_on_resume(project,monkeypatch):

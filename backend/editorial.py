@@ -142,6 +142,8 @@ def quality_report(p):
     if p.get('production'):
         from .production import status
         issues.extend({'severity':'error','code':'production_stale','text':x} for x in status(p,True)['issues'])
+    from . import sound_coverage
+    coverage=sound_coverage.report(p);issues.extend(coverage['issues'])
     normalized=[re.sub(r'\W+','',c.get('text','')).lower() for c in p['captions']]
     for text,n in Counter(normalized).items():
         if len(text)>=8 and n>1:issues.append({'severity':'review','code':'possible_repeat','text':f'字幕中出现 {n} 次相同长句，请核对口播重录：{text[:55]}'})
@@ -157,7 +159,7 @@ def quality_report(p):
         issues.append({'severity':'review','code':'content_candidates','text':'文稿顺序、型号拼写或画面描述存在待核对候选；运行 content_audit 分页定位。候选不自动阻止渲染，也不代表已确认错误。','counts':content['counts']})
     return {'revision':p.get('revision',0),'ready_for_render':not any(i['severity']=='error' for i in issues),'content_audit':content,
         'issues':issues,'profile':p.get('editing_profile'),'scenes':len(p['scenes']),
-        'listening_count':len(p.get('listening',[])),
+        'listening_count':len(p.get('listening',[])),'music_coverage':sound_coverage.summary(coverage),
         'evidence_scope':'工程结构、选段记录与时间检查；未代替实际耳听、逐帧目视或客户验收。'}
 
 def apply_profile(pid,revision):

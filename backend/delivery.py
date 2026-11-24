@@ -142,13 +142,19 @@ def check(args):
     except (OSError,ValueError,KeyError,TypeError) as exc:blockers.append('成片检查失败：'+str(exc))
     opened=unresolved(p,s,eid)
     if opened:blockers.append(f'还有 {len(opened)} 个已登记问题没有在当前版本复查')
+    from . import diagnostic_review
+    diagnostics=None
+    if diagnostic_review.path(p['id']).is_file():
+        diagnostics=diagnostic_review.summary(p)
+        if diagnostics['unresolved'] or diagnostics['checks_unavailable']:
+            blockers.append(f"问题处理队列还有 {diagnostics['unresolved']} 项未解决，{diagnostics['checks_unavailable']} 项检查待更新；请修复或复核后再交接")
     if core.get_project(p['id'])['revision']!=p['revision']:blockers.append('校验过程中工程已变化，请重新检查')
     current=[x for x in s['evidence'] if x['export_id']==eid and evidence_current(p,x)]
     result={'project_id':p['id'],'revision':p['revision'],'export_id':eid,'export_revision':e['revision'],
             'can_copy':not blockers,'file_verified':bool(actual_hash and actual_hash==e.get('sha256')),'sha256':actual_hash,'stamp':stamp,
             'blockers':list(dict.fromkeys(blockers)),'open_issues':opened,'review_warnings':[x for x in project_report['issues'] if x['severity']!='error'],
             'extracted_frames':sum(x['kind']=='frame' for x in current),'extracted_audio_spans':sum(x['kind']=='audio' for x in current),
-            'full_visual_review':False,'full_audio_review':False,
+            'full_visual_review':False,'full_audio_review':False,'diagnostic_dispositions':diagnostics,
             'scope':'可复制表示当前版本与技术检查通过、登记问题有复查记录；不代表全片审美、听感或客户验收。'}
     if args.get('verify_file',True) and result['file_verified']:
         with core.LOCK:
@@ -183,6 +189,11 @@ def workflow_read(args):
         verification=narration_verification.read({'project_id':p['id']})
         if not verification['current']:next_steps.append('运行 narration_verify 重新识别实际精剪口播，再分页核对文字差异；不替代听审')
     if not p['scenes']:next_steps.append('完成 storyboard 编排并写入时间线')
+    music=quality.get('music_coverage',{})
+    if music.get('gap_count'):
+        next_steps.append('用 sound_read(section=coverage) 定位未配乐时间；确认留白意图，已有有效分段方案用 sound_plan(action=fill_gaps,cues=[]) 只添加缺口，保留原配乐音效，再复查覆盖')
+    if music.get('state') in ('stale','suspended'):
+        next_steps.append('声音方案已过期或暂存：sound_read 核对原方案，必要时 production_release，恢复或修订配乐音效后重新准备精剪')
     if any(quality.get('content_audit',{}).get('counts',{}).values()):next_steps.append('运行 content_audit 定位文稿错序、型号拼写和镜头描述候选；核对后返修，有意改编需说明依据')
     if not quality['ready_for_render']:next_steps.append('处理 quality_check 中的错误')
     if quality['ready_for_render'] and not latest:next_steps.append('准备精剪并完整导出当前版本')
@@ -190,7 +201,7 @@ def workflow_read(args):
     if opened:next_steps.append('根据问题修订，再提取当前导出对应画面/音频并记录复查')
     if checks and checks['can_copy'] and not copied:next_steps.append('核对实际画面与声音后，用 deliver_export 复制到指定目录')
     return {'project_id':p['id'],'revision':p['revision'],'review_revision':s['revision'],'stage':stage,'latest_export':latest,
-            'structure_ready':quality['ready_for_render'],'issues':quality['issues'],'open_issues':opened,'delivery_check':checks,
+            'structure_ready':quality['ready_for_render'],'issues':quality['issues'],'music_coverage':music,'open_issues':opened,'delivery_check':checks,
             'deliveries':copied[-5:],'next_steps':next_steps,'scope':'状态来自实际工程、导出和记录，不使用模型的完成声明；copied 也不等于客户已验收。'}
 
 

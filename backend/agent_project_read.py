@@ -27,6 +27,7 @@ def summary(p):
         'captions':'project_read(section=caption_overview) 逐页检查显示字幕，每批核对后立即保存；captions(offset=index,limit=1)仅在需要逐字证据时读取',
         'narration':'narration_read(summary/transcript_overview/draft_overview/mapping) 分页读原音、选段和时间映射',
         'sound':'sound_read(summary) 查看完整活动/暂存声音方案',
+        'diagnostics':'diagnostic_read(status=actionable/deferred) 查看当前问题及逐项处理依据；旧判断不代替改后复查',
         'storyboard':'storyboard_read(summary) 查看镜头编排进度',
         'reference':'reference_read(summary) 查看参考片证据',
         'versions':'project_read(section=versions) 分页读取恢复编号'}

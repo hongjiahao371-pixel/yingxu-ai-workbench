@@ -157,6 +157,13 @@ async def jobs(pid,request:Request):
 def start_job(pid,body):
     runtime.ensure_current()
     kind=body.get('kind');get_project(pid)
+    if kind=='editor_import':
+        from .editor_interchange import import_project
+        from .agent_api import validate_arguments
+        args={k:v for k,v in body.items() if k!='kind'};args['project_id']=pid
+        validate_arguments('editor_import',args)
+        if not args.get('inspection_token') or args.get('dry_run',True):raise ValueError('请先检查工程，再携带检查凭据导入')
+        return submit(pid,'导入外部剪辑工程',lambda t:import_project(args,t))
     if kind in ('project_package','editor_handoff','timeline_preview'):
         p=get_project(pid);revision=body.get('expected_revision')
         if type(revision) is not int or revision!=p['revision']:raise ValueError('需要最新工程版本')
@@ -164,7 +171,10 @@ def start_job(pid,body):
         if kind=='project_package':
             if type(body.get('include_media',True)) is not bool:raise ValueError('素材打包选项无效')
             return submit(pid,'整理可迁移工程',lambda t:project_transfer.package(pid,t,revision,body.get('include_media',True)))
-        if kind=='editor_handoff':return submit(pid,'导出 OTIO 交接工程',lambda t:project_transfer.handoff(pid,t,revision))
+        if kind=='editor_handoff':
+            target=body.get('target','otio');mode=body.get('mode','source')
+            if target not in ('otio','premiere','resolve','jianying') or mode not in ('source','finished'):raise ValueError('交接软件或模式无效')
+            return submit(pid,'导出剪辑软件交接工程',lambda t:project_transfer.handoff(pid,t,revision,target,mode))
         from .production import number
         start=number(body.get('start',0),0,10800,'预览起点');seconds=number(body.get('seconds',15),.1,60,'预览长度')
         if start>=sum(s['frames'] for s in p['scenes'])/p['fps']:raise ValueError('预览起点超出时间线')

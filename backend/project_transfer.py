@@ -170,7 +170,11 @@ def import_package(args):
     if q.get('production'):pr.validate(q['production']['plan'],q)
     core.save_project(q);return dict(result,project_id=q['id'])
 
-def handoff(pid,task,revision):
+def handoff(pid,task,revision,target='otio',mode='source'):
+    from .editor_interchange import export_project
+    return export_project(pid,task,revision,target,mode)
+
+def source_handoff(pid,task,revision):
     import opentimelineio as otio
     p=core.get_project(pid)
     if p['revision']!=revision:raise ValueError('工程版本已变化')

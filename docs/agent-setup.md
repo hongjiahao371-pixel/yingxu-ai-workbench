@@ -12,7 +12,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 71 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 73 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -85,6 +85,8 @@ v0.18 新增 `graphic_catalog` / `graphic_preview`、`sound_library_search` / `s
 
 v0.19 新增分轨读取、批注上下文、版本差异、可应用风格包、可迁移工程、OTIO 交接和真实任务验收工具。接口和边界见 [分轨与工程工作流](studio-workflows-v0.19.md)。`project_package` 与 `editor_handoff` 返回任务编号；`project_import_package` 默认只检查，实际导入始终创建副本。验收案例必须由用户明确确认目标版本，不由 Agent 自行声称已获审美认可。
 
+`editor_formats` 可查询 PR/达芬奇 XML、剪映明文草稿和 OTIO 的支持范围；v0.19.9 的 `client_checks` 区分客户端实测版本、方向和未覆盖项。PR 短片往返已验证，剪映 11.8 导入渲染已验证但保存后加密回导不支持，达芬奇客户端验证尚未完成。`editor_handoff` 使用 `target` 与 `mode`；`editor_import` 先 `dry_run=true` 取得检查凭据，再 `dry_run=false` 创建新副本并等待后台任务。导入的新项目不会自动成为内置 Agent 的当前工程。详见 [剪辑软件导入导出](editor-interchange-v0.19.8.md)、[实机验证](editor-clients-v0.19.9.md)。
+
 v0.19.1 接通内置 Agent 的风格应用、工程打包、OTIO 交接和试验副本检查。外部 MCP 工具集合与内置执行范围是两回事，`agent_capabilities` 分别返回这两类信息；查询其他范围不会扩大当前任务权限。
 
 | 内置任务范围 | 风格应用 | 打包与 OTIO |
@@ -116,3 +118,10 @@ python -X utf8 -m pytest tests/test_agent_studio_integration.py -q
 本机导出检测与 CPU / NVIDIA 选择说明见 [导出环境](render-engine-v0.19.2.md)。该检查不调用模型。工具集合由运行服务返回，不依赖说明中的固定数量。
 
 0.19.6 的 `finishing_reconform` 支持修剪字音和补回完整句子后恢复既有调色、镜头、字幕、标识、BGM 与音效。先保存原音局部核对依据、修改选段、真实编译，再以 `groups` 明确新旧选段对应，干运行后提交。若一句拆成多段，原句后试听须明确移到最后一段之后；工具会拒绝夹在段落中间的试听。实际剪后复核还要分页读取 `narration_read(section=verification_gaps)`，检查没有 take_id 的整句漏选候选。详见[全片返修](full-film-repair-v0.19.6.md)。
+
+0.19.7 可用 `sound_read(section=coverage)` 定位配乐缺口；试听自动避让、明确无配乐和完整混音分别处理。已有有效分段方案只补配时，使用 `sound_plan(action=fill_gaps,cues=[],music={mode:"segments",segments:[新增片段]})`，由工具保留旧配乐和音效。查看已有导出使用 `inspect_frame`、`sound_audition`、`delivery_check`；`preview/render` 会创建新文件，不能当成播放接口。详见[配乐缺口与验证范围](music-coverage-v0.19.7.md)。
+
+0.19.10 内置 Agent 的完整导出任务会追踪检查结果的读取覆盖。`workflow_read` 在内置任务中附加 `diagnostic_read_coverage`，提供当前缺页及精确下一工具；归档结果也须读完。只读摘要或旧版本不能代替当前候选。界面的“已读完”不是“已解决”，仍须依据证据修复明确错误，保留无法确认项；没有听觉输入不能关闭声音问题。外部 MCP 宿主负责自行驱动同一组检查工具，不能假定内置循环会代替外部宿主运行。详见[检查接续](finish-checks-v0.19.10.md)。
+
+
+0.19.11 增加持久化问题处理队列，内外部 Agent 共用 `diagnostic_read` / `diagnostic_update`。读完检查还须登记具体判断及依据；`needs_fix` 继续实际返修，`deferred` 保留未解决原因，`not_an_error` 须有依据。禁止手写 `fixed`，修改后重新检查不再检出也不代表质量验收。内置 Agent 会在还有未判断或待返修项时继续提示，口播候选不能仅凭文字关闭，画面扫描排除误报需要当前导出的前中后实际抽帧及解读。已登记队列中的未解决项会阻止交付复制；待复核不会驱使模型无限盲改。网页“问题处理清单”显示当前及历史判断。详见[问题处理与复查](diagnostic-loop-v0.19.11.md)。

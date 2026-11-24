@@ -56,6 +56,10 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('diagnostic_read','读取当前问题处理队列：包含文稿/字幕/镜头候选、剪后口播差异与漏句、配乐缺口、实际成片扫描。status=actionable 优先未判断/需重查/待返修；deferred 为仍未解决的待复核。候选绑定实际检查依据，保存需 snapshot 和 review_revision。先逐项核对再 diagnostic_update，不能只读完就结束。section=history 查看旧候选；no_longer_detected 不等于修好或验收通过。',
+      {**PID,'section':{'enum':['issues','history']},'status':{'enum':['all','actionable','unreviewed','needs_recheck','needs_fix','deferred','not_an_error','no_longer_detected','awaiting_check']},'check':{'enum':['content','music','verification_issues','verification_gaps','export_scan']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':30}},['project_id'],True),
+ tool('diagnostic_update','保存 1–10 条当前候选的具体判断与依据，不修改时间线。needs_fix=已确认需返修，继续使用编辑工具修复并重查；deferred=不能确认/超出本轮范围，保留未解决原因；not_an_error=有依据的有意安排或非错误。不能手写 fixed，需实际修改后重新检查。口播差异/漏句不能只凭文字标记无误。画面候选标记无误须提供当前实际导出的 evidence_ids，扫描候选按 required_frame_seconds 提取多帧；提取仍不证明理解，结论由调用者负责。',
+      {**REV,'expected_review_revision':I,'snapshot':S,'items':{'type':'array','minItems':1,'maxItems':10,'items':obj({'id':S,'status':{'enum':['needs_fix','deferred','not_an_error']},'note':{'type':'string','minLength':8,'maxLength':1000},'evidence':{'type':'string','minLength':8,'maxLength':2000},'evidence_ids':{'type':'array','maxItems':10,'uniqueItems':True,'items':S}},['id','status','note','evidence'])}},['project_id','expected_revision','expected_review_revision','snapshot','items']),
  tool('captions_rebuild_take','只修一个已编译口播选段的字幕时间与文字，不改音频或镜头。先narration_verify，再narration_read(section=verification_takes,take_id=...)取得当前evidence_id和words。groups按word_start/word_end半开索引分组，必须按顺序恰好覆盖全部字音，每组明确提供显示text；时间仅取真实ASR首尾，不按字数估算。拒绝旧依据、跨段字幕、隐藏区间、重叠/闪现/溢出。先dry_run再保存。保存后重新核验和实际预览；字幕修正不能代替去重、补字或听审。',{**REV,'take_id':S,'evidence_id':S,'groups':{'type':'array','minItems':1,'maxItems':100,'items':obj({'word_start':I,'word_end':I,'text':{'type':'string','minLength':1,'maxLength':200}},['word_start','word_end','text'])},'dry_run':B},['project_id','expected_revision','take_id','evidence_id','groups']),
  tool('shot_replace_range','只替换某个镜头内明确的画面区间，自动保留前后画面及声音时钟。先返回源时间线编辑，start_frame/end_frame 是镜头内半开帧范围（30fps），asset_id/source_in 是已抽帧核对的替换原片；labels 必须明确给出替换部分的完整标识数组（[]表示该部分不显示标识），时间是替换部分内的秒数。保留未替换部分的原标识，继承原调色，仅接受相同Log模式。口播、字幕、试听、BGM不移动，已有音效保留绝对时间。拒绝试听画面、锁定/遮挡/人工保护、碎镜头或过期声音方案。先dry_run=true再false，返回实际新镜头编号。',{**REV,'scene_id':S,'start_frame':I,'end_frame':I,'asset_id':S,'source_in':{'type':'number','minimum':0},'labels':{'type':'array','maxItems':12,'items':VISUAL_LABEL},'reason':{'type':'string','minLength':1,'maxLength':1000},'dry_run':B},['project_id','expected_revision','scene_id','start_frame','end_frame','asset_id','source_in','labels','reason']),
  tool('finishing_reorder','修正口播错序后恢复原镜头、调色、已校正字幕、标识和音效。先production_release，再用move_take改序并narration_compile(reset_timeline=true)真正重编音轨；新时间线须为空，source_revision取修改前实际精剪版本。仅支持同一原音、相同take/剪点/停顿和试听的纯改序，不自动决定顺序。BGM保留连续原时钟，音效随镜头，试听重新避让；帧取整只允许在静音尾隙调整一帧。标识/音效跨切口、隐私遮挡、人工保护会拒绝，返回具体原因，不静默丢层。先dry_run=true再false。之后用captions_refine修正错字、复查镜头语义，再production_prepare重新混音及导出。',{**REV,'source_revision':I,'dry_run':B},['project_id','expected_revision','source_revision']),
@@ -70,7 +74,9 @@ TOOLS=[
  tool('style_pack_apply','向明确选中的源镜头应用风格包。默认仅预览变化；parts=labels/color/sound。保留人工保护、锁定、LUT 与试听轨。精剪需先释放到源时间线。',{**REV,'pack_id':S,'scene_ids':{'type':'array','minItems':1,'maxItems':2000,'uniqueItems':True,'items':S},'parts':{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':['labels','color','sound']}},'dry_run':B},['project_id','expected_revision','pack_id','scene_ids']),
  tool('project_package','创建可迁移工程包或仅依赖清单，后台执行并校验文件 SHA-256；不包括 API 设置与聊天记录。',{**REV,'include_media':B},['project_id','expected_revision']),
  tool('project_import_package','检查迁移包；可在指定 search_roots 搜索按内容哈希匹配的素材。dry_run=false 导入为全新副本，保留原项目。',{'folder':S,'search_roots':{'type':'array','maxItems':10,'items':S},'dry_run':B},['folder']),
- tool('editor_handoff','后台导出标准 OTIO 原片剪点与整轨声音，并回读验证。不转换为其他软件的原生调色或标识效果。',{**REV},['project_id','expected_revision']),
+ tool('editor_handoff','后台导出 OTIO、Premiere/达芬奇 Final Cut Pro 7 XML 或剪映草稿，回读剪点。target=otio/premiere/resolve/jianying；mode=source 原片剪点（不保留原生标识/调色/打码）；finished 按原镜头切分当前完整成片以保留外观，需已有当前版本完整导出。声音为整轨混音，字幕另存 SRT；非原生 .prproj/.drp，不声称客户端已验证。',{**REV,'target':{'enum':['otio','premiere','resolve','jianying']},'mode':{'enum':['source','finished']}},['project_id','expected_revision']),
+ tool('editor_formats','查询实际支持的剪辑软件交接格式、保留内容与限制。不调用外部软件。',{},read=True),
+ tool('editor_import','检查 XML/OTIO/剪映明文草稿并导入为独立新工程。path 是工程文件或剪映草稿目录；dry_run 默认 true，仅返回检查报告和 inspection_token。正式导入需携带本次 token，后台执行。原工程和当前项目均不修改。ignore_effects=true 明确只取剪点，丢弃报告中的原生效果；重叠视频、变速、转场、缺失素材仍阻止导入。音频保留剪点和固定音量后合成为整轨。可附 captions_path（SRT）；搜索目录仅按唯一同名文件重连，务必复核。',{**PID,'path':S,'captions_path':S,'search_roots':{'type':'array','maxItems':10,'items':S},'ignore_effects':B,'dry_run':B,'inspection_token':S},['project_id','path']),
  tool('evaluation_list','读取真实剪辑任务验收案例及副本索引；不调用模型。',{},read=True),
  tool('evaluation_capture','用户明确 approved=true 后，将当前工程保存为目标版本，from_revision 指定该任务起始版本；冻结实际媒体哈希。不等于已自动通过审美验收。',{**REV,'from_revision':I,'name':S,'instruction':S,'approved':B,'facets':{'type':'array','minItems':1,'uniqueItems':True,'items':{'enum':['narration','listening','labels','color','sound','shots']}}},['project_id','expected_revision','from_revision','name','instruction','approved']),
  tool('evaluation_trial','从案例起始快照创建新试验工程，不自动调用模型、不改原工程。',{'case_id':S},['case_id']),
@@ -105,10 +111,10 @@ TOOLS=[
       {**PID,'export_id':S,'verify_file':B},['project_id','export_id'],True),
  tool('review_update','登记并跟进导出的问题。report 填 category(visual/audio/content)、start/end(导出内秒)、note。resolve 填 issue_id、当前导出 export_id、真实工具返回的 evidence_id 和复查结论 note。实际抽帧/音频仅证明提取，复查结论由调用者承担；不可声称完整观看或听审。改版后旧解决记录需重新复查。',
       {**REV,'expected_review_revision':I,'action':{'enum':['report','resolve']},'export_id':S,'issue_id':S,'evidence_id':S,'category':{'enum':['visual','audio','content']},'start':{'type':'number','minimum':0},'end':{'type':'number','minimum':0},'rect':CROP,'note':S},['project_id','expected_revision','expected_review_revision','action','export_id','note']),
- tool('sound_read','读取当前声音方案、配乐素材、内置音效用途与参考声音证据。summary/ assets/ reference_summary/ reference_segments/ reference_levels 分页；参考分析没有完成时不会编造结果。',
-      {**PID,'section':{'enum':['summary','assets','reference_summary','reference_segments','reference_levels']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
- tool('sound_plan','直接保存完整声音方案，不额外调用模型。action 默认 replace；需修改已有声音方案关联的画面时，先 production_release，再 action=suspend,cues=[] 暂存方案并停用（保留全部配乐音效参数），project_edit 改镜头后 action=restore,cues=[] 重新核验并恢复。暂存/恢复不同时传music或summary，也不自动证明新画面与音效匹配。replace 时 cues 每项 scene_id、offset(镜头内秒)、type(click/whoosh/pop/chime/impact/typing/asset)、gain_db(-24..-6)、reason、evidence_segments(无依据时[])。type=asset 另传本项目 asset_id、source_in、seconds(0.01–10)，支持真实素材音效。music.mode 为 selected、none、segments；segments 每项 asset_id、start/end(成片秒)、source_in、gain_db(-60..0)、fade_in/fade_out(0..5秒)。分段不重叠、不循环，总music_db与口播避让生效。replace每次替换全部方案；cues=[]清空音效。试听期间非试听轨静音，音效不能与试听相交。精剪先production_release，改完重新production_prepare。',
-      {**REV,'action':{'enum':['replace','suspend','restore']},'cues':{'type':'array','maxItems':64,'items':obj({'scene_id':S,'offset':N,'type':{'enum':list(sound_tools.sd.KINDS)+['asset']},'asset_id':S,'source_in':N,'seconds':N,'gain_db':N,'reason':S,'evidence_segments':{'type':'array','items':I}},['scene_id','offset','type','gain_db'])},'music':obj({'mode':{'enum':['selected','segments','none']},'segments':{'type':'array','maxItems':100,'items':obj({'asset_id':S,'start':N,'end':N,'source_in':N,'gain_db':N,'fade_in':N,'fade_out':N},['asset_id','start','end'])}},['mode']),'summary':S,'dry_run':B},['project_id','expected_revision','cues']),
+ tool('sound_read','读取当前声音方案、配乐素材、内置音效与参考声音证据。coverage 分页给出未配乐起止秒、镜头编号和字幕，自动排除试听；summary 给出覆盖概况。coverage 是编排检查，不证明听感。assets/reference_summary/reference_segments/reference_levels 读取素材与参考分析，不编造结果。',
+      {**PID,'section':{'enum':['summary','coverage','assets','reference_summary','reference_segments','reference_levels']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+ tool('sound_plan','直接保存完整声音方案，不额外调用模型。action 默认 replace，替换全部方案。仅补漏配用 action=fill_gaps、cues=[]、music.mode=segments，只给新增片段；工具保留全部旧配乐与音效，拒绝覆盖旧段或试听。fill_gaps 仅用于当前有效分段方案。需修改已有声音方案关联的画面时，先 production_release，再 action=suspend,cues=[] 暂存方案并停用（保留全部配乐音效参数），project_edit 改镜头后 action=restore,cues=[] 重新核验并恢复。暂存/恢复不同时传music或summary，也不自动证明新画面与音效匹配。replace 时 cues 每项 scene_id、offset(镜头内秒)、type(click/whoosh/pop/chime/impact/typing/asset)、gain_db(-24..-6)、reason、evidence_segments(无依据时[])。type=asset 另传本项目 asset_id、source_in、seconds(0.01–10)，支持真实素材音效。music.mode 为 selected、none、segments；segments 每项 asset_id、start/end(成片秒)、source_in、gain_db(-60..0)、fade_in/fade_out(0..5秒)。分段不重叠、不循环，总music_db与口播避让生效。replace每次替换全部方案；cues=[]清空音效。试听期间非试听轨静音，音效不能与试听相交。精剪先production_release，改完重新production_prepare。',
+      {**REV,'action':{'enum':['replace','fill_gaps','suspend','restore']},'cues':{'type':'array','maxItems':64,'items':obj({'scene_id':S,'offset':N,'type':{'enum':list(sound_tools.sd.KINDS)+['asset']},'asset_id':S,'source_in':N,'seconds':N,'gain_db':N,'reason':S,'evidence_segments':{'type':'array','items':I}},['scene_id','offset','type','gain_db'])},'music':obj({'mode':{'enum':['selected','segments','none']},'segments':{'type':'array','maxItems':100,'items':obj({'asset_id':S,'start':N,'end':N,'source_in':N,'gain_db':N,'fade_in':N,'fade_out':N},['asset_id','start','end'])}},['mode']),'summary':S,'dry_run':B},['project_id','expected_revision','cues']),
  tool('sound_audition','提取真实 WAV 片段供回听，并返回 RMS/峰值 dBFS，不做响度归一化。source=asset/export/reference/effect；分别传 asset_id/export_id/effect。最长30秒，gain_db默认0。内置音效返回完整一次。无音频感知能力不能声称听过；分段BGM最终效果需回听导出混音。',
       {**PID,'source':{'enum':['asset','export','reference','effect']},'asset_id':S,'export_id':S,'effect':{'enum':list(sound_tools.sd.KINDS)},'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':30},'gain_db':{'type':'number','minimum':-60,'maximum':6}},['project_id','source'],True),
  tool('visual_read','读取一个实拍镜头当前生效的产品标识、原尺寸边界、动画和用户修改保护。源时间线与精剪计划共用；不返回未调色缩略图冒充成片。',
@@ -156,7 +162,7 @@ TOOLS=[
  tool('project_edit','原子修改并保存可恢复版本。必须提供最新 revision；labels/color/audio 范围只允许相应字段。dry_run 返回差异但不保存。operations 每项必须含 op，例如 {"op":"update_scene","scene_id":"读取到的编号","patch":{"exposure":0.1,"labels":[{"primary":"产品","secondary":"参数","x":0.5,"y":0.1}]}}。操作格式与字段见 project_read(section=editing_rules)。',
       {**REV,'scope':{'enum':['labels','color','audio','full']},'operations':{'type':'array','minItems':1,'maxItems':200,'items':EDIT_OPERATION},'dry_run':B},['project_id','expected_revision','scope','operations']),
  tool('quality_check','检查工程结构、口播选段和试听规则；结果明确区分阻止导出的错误与待目视/耳听项目。',PID,['project_id'],True),
- tool('run_job','提交本地任务，返回 job_id 后用 job_status 轮询。plan/understand/revise/reference_deep/sound_design 等使用已配置服务商 API，可能计费；render/preview 不调用语言模型。',
+ tool('run_job','提交本地任务，返回 job_id 后用 job_status 轮询。render/preview 创建新的视频文件，不是播放已有导出；查看已有成片用 inspect_frame、sound_audition(source=export) 或 delivery_check。export_id 仅供 export_scan，不可传给 render/preview。plan/understand/revise/reference_deep/sound_design 等使用已配置服务商 API，可能计费；render/preview 不调用语言模型。',
       {**PID,'kind':{'enum':JOB_KINDS},'export_id':S,'rebuild_bases':B,'expected_revision':I,'start':{'type':'number','minimum':0},'seconds':{'type':'number','exclusiveMinimum':0,'maximum':600},'instruction':S,'asset_id':S,'max_batches':{'type':'integer','minimum':1,'maximum':16}},['project_id','kind']),
  tool('job_status','读取异步任务状态、进度、结果或错误，不重新执行。',{'job_id':S},['job_id'],True),
  tool('cancel_job','取消指定运行任务。已完成步骤和原素材保留。',{'job_id':S},['job_id']),
@@ -348,12 +354,22 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name in ('diagnostic_read','diagnostic_update'):
+        from . import diagnostic_review
+        return (diagnostic_review.read if name=='diagnostic_read' else diagnostic_review.update)(args)
     if name=='render_engine_status':
         from .render_engine import status
         return status(args)
     if name=='agent_capabilities':
         from .agent_capabilities import read
         return read(args)
+    if name=='editor_formats':
+        from .editor_interchange import capabilities
+        return capabilities()
+    if name=='editor_import':
+        from .editor_interchange import inspect_import,public_inspection
+        if args.get('dry_run',True):return public_inspection(inspect_import(args))
+        return job_runner(args['project_id'],dict(args,kind=name))
     if name in ('timeline_read','review_context','revision_diff'):
         from . import timeline_view
         return {'timeline_read':timeline_view.read,'review_context':timeline_view.repair_context,'revision_diff':timeline_view.diff}[name](args)
@@ -466,7 +482,10 @@ def execute(name,args,job_runner):
         return compact.bounded_page(p,args,p.get(section,[]))
     if name=='project_edit':return edit(args)
     if name=='quality_check':return editorial.quality_report(core.get_project(args['project_id']))
-    if name=='run_job':return job_runner(args['project_id'],{k:v for k,v in args.items() if k!='project_id'})
+    if name=='run_job':
+        if 'export_id' in args and args['kind']!='export_scan':
+            raise ValueError('export_id 仅用于 export_scan；preview/render 会重新生成文件。检查已有导出请用 inspect_frame、sound_audition(source=export) 或 delivery_check，不要重复渲染。')
+        return job_runner(args['project_id'],{k:v for k,v in args.items() if k!='project_id'})
     if name=='job_status':
         with core.connect() as c:row=c.execute('SELECT * FROM jobs WHERE id=?',(args['job_id'],)).fetchone()
         if not row:raise ValueError('任务不存在')
