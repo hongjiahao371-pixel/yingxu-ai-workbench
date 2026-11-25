@@ -50,6 +50,39 @@ def test_same_take_queue_is_readonly_complete_and_prioritizes_short_caption(proj
     tail=verify.read({'project_id':p['id'],'section':'verification_takes','offset':1,'limit':20})
     assert {x['take_id'] for x in tail['items']}=={'t1','t2'} and tail['next_offset'] is None
 
+
+def test_one_stale_source_review_keeps_other_takes_and_current_audio_readable(project,monkeypatch):
+    original=repair.local.for_take;before=copy.deepcopy(project)
+    def resolve(p,take,caps):
+        if take['take_id']=='t1':raise ValueError('局部复核来源已变化')
+        return original(p,take,caps)
+    monkeypatch.setattr(repair.local,'for_take',resolve)
+    queue=verify.read({'project_id':project['id'],'section':'verification_takes','limit':20})
+    assert len(queue['items'])==3
+    assert {x['take_id'] for x in queue['items'] if not x['source_evidence_available']}=={'t1'}
+    broken=verify.read({'project_id':project['id'],'section':'verification_takes','take_id':'t1'})
+    assert broken['words'] and broken['recognized_text']=='第二句保持不变'
+    errors=[x for x in broken['source_candidates'] if x['kind']=='source_review_unavailable']
+    assert len(errors)==1 and '已变化' in errors[0]['reason']
+    assert packet(project)['source_evidence_available']
+    assert core.get_project(project['id'])==before
+
+
+def test_single_take_script_lookup_keeps_full_script_without_realigning_all_takes(project,monkeypatch):
+    from backend import content_audit
+    p=project;r=repair.report(p)
+    expected=content_audit.align(repair.checks.selected_rows(p['voice_compilation']['mapping'],r['transcript']),content_audit.script_lines(p['script']))[0]
+    content_audit.analyze(p)  # The separate display audit has its own content cache.
+    original=content_audit.align;calls=[]
+    def align(rows,lines):
+        calls.append((copy.deepcopy(rows),copy.deepcopy(lines)))
+        return original(rows,lines)
+    monkeypatch.setattr(content_audit,'align',align)
+    detail=packet(p)
+    assert detail['script_candidate']==expected
+    assert len(calls)==1 and [x['take_id'] for x in calls[0][0]]==['t0']
+    assert len(calls[0][1])==3
+
 def test_rebuild_uses_irregular_compiled_word_clocks_and_never_changes_audio(project):
     p=project;a=args(p);before=copy.deepcopy(p)
     digest=hashlib.sha256(open(p['voice_compilation']['path'],'rb').read()).hexdigest()

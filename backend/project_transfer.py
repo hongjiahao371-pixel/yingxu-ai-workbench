@@ -26,6 +26,8 @@ def snapshot(p):
 
 def manifest(p,task=None):
     q=snapshot(p);paths={}
+    from . import narration_evidence_transfer as evidence
+    reviews=evidence.capture(p)
     # Only absolute file paths in this project's frozen snapshot are considered.
     # No settings database, provider key, chat logs or directory recursion.
     def media_paths(value,key=''):
@@ -40,6 +42,7 @@ def manifest(p,task=None):
             path=Path(value)
             if path.is_absolute() and path.is_file():paths[value]=path
         except OSError:continue
+    for row in reviews:paths[row['audio_source']]=Path(row['audio_source'])
     required=[a.get('path') for a in q['assets']]
     required += [q.get(k) for k in ('narration','music','mix_path')]
     from .graphic_templates import dependencies
@@ -55,7 +58,7 @@ def manifest(p,task=None):
         before=pr.stamp(path);sha=pr.sha(path)
         if before!=pr.stamp(path):raise ValueError('打包期间素材变化：'+path.name)
         files.append({'source':value,'name':path.name,'size':path.stat().st_size,'sha256':sha,'fingerprint':core.fingerprint(path),'relative':'media/'+sha+path.suffix.lower()})
-    return {'schema':SCHEMA,'created':core.now(),'source_revision':p['revision'],'project':q,'files':files}
+    return {'schema':SCHEMA,'created':core.now(),'source_revision':p['revision'],'project':q,'files':files,'source_reviews':reviews}
 
 def package(pid,task,revision,include_media=True):
     p=core.get_project(pid)
@@ -166,12 +169,18 @@ def materialize_graphics(q):
 def import_package(args):
     root,data=read_package(args['folder']);rows,mapping=resolve(data,root,args.get('search_roots',[]))
     ready=all(r['status']=='verified' for r in rows)
-    result={'can_import':ready,'files':rows,'name':data['project'].get('name'),'source_revision':data['source_revision']}
+    from . import narration_evidence_transfer as evidence
+    q=None;prepared=[];evidence_error=None
+    if ready:
+        q=rebound(data,mapping);q.update(id=core.uid(),name=data['project']['name']+' · 迁移副本',revision=0,versions=[],exports=[],created=core.now())
+        try:prepared=evidence.prepare(data,q,mapping)
+        except (ValueError,KeyError,TypeError,OSError) as exc:evidence_error=str(exc);ready=False
+    result={'can_import':ready,'files':rows,'name':data['project'].get('name'),'source_revision':data['source_revision'],
+            'source_review_count':len(prepared),'source_review_error':evidence_error}
     if args.get('dry_run',True):return dict(result,dry_run=True)
-    if not ready:raise ValueError('尚有缺失或内容不一致的素材；不会仅按同名文件替换')
-    q=rebound(data,mapping);q.update(id=core.uid(),name=data['project']['name']+' · 迁移副本',revision=0,versions=[],exports=[],created=core.now())
+    if not ready:raise ValueError(evidence_error or '尚有缺失或内容不一致的素材；不会仅按同名文件替换')
     q['migration']={'source_revision':data['source_revision'],'created':core.now(),'manifest':str(root/'project.yingxu.json'),'verified_files':len(rows)}
-    q=materialize_graphics(q)
+    q=materialize_graphics(q);q=evidence.materialize(q,prepared)
     if q.get('production'):pr.validate(q['production']['plan'],q)
     core.save_project(q);return dict(result,project_id=q['id'])
 

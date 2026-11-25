@@ -47,7 +47,10 @@ def trial(args):
     case=load(args['case_id']);data=case['initial'];rows,mapping=transfer.resolve(data,folder(),[])
     if any(r['status']!='verified' for r in rows):raise ValueError('案例依赖已移动或改变，不能重放原始任务')
     q=transfer.rebound(data,mapping);q.update(id=core.uid(),name='验收副本 · '+case['name'],revision=0,versions=[],exports=[],created=core.now())
-    q['evaluation_trial']={'case_id':case['id'],'created':core.now()};q=transfer.materialize_graphics(q);core.save_project(q)
+    from . import narration_evidence_transfer as evidence
+    prepared=evidence.prepare(data,q,mapping)
+    q['evaluation_trial']={'case_id':case['id'],'created':core.now()};q=transfer.materialize_graphics(q)
+    q=evidence.materialize(q,prepared);core.save_project(q)
     with core.LOCK:
         case=load(case['id']);case['trials'].append(q['id']);core.write_json(folder()/(case['id']+'.json'),case)
     return {'project_id':q['id'],'revision':0,'instruction':case['instruction'],'case_id':case['id'],'model_called':False}

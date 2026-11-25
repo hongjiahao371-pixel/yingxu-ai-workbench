@@ -5,6 +5,11 @@ from . import core,narration,narration_checks as checks,narration_verification a
 from . import narration_source_checks as source_checks,narration_local_review as local
 
 SCOPE='按同一选段汇集当前字幕、实际剪后识别、文稿候选与原音线索；均非听审或正确剪点结论。优先级只是核对顺序，不自动删音或通过验收。'
+LIMITS=[
+    '原音局部识别和剪后识别可能来自同一个识别模型，不是两次独立听审；两份转写相同也可能同时误识别。',
+    '识别与文稿不同时，只能称文字差异或疑似识别错误，不能据此断言字幕正确、原音没有缺字或剪点无误；数值差异尤其需要核对。',
+    '字音结束到选段结束之间没有转写，既不证明静音，也不证明字尾被剪掉。字音之间的时间空档同样只是停顿候选，实际声音需另行核对。',
+]
 
 def report(p):
     path=verify.destination(p)
@@ -68,7 +73,16 @@ def context(p,r,tid):
 def rows_for(p,r):
     _,_,caps=narration.source_state(p)
     mapping=p['voice_compilation']['mapping']
-    clues=source_checks.findings(mapping,caps,resolve_caps=lambda t,c:local.for_take(p,t,c)[0])
+    missing=[]
+    def source_caps(t,c):
+        try:return local.for_take(p,t,c)[0]
+        except (ValueError,OSError) as exc:
+            missing.append({'kind':'source_review_unavailable','take_id':t['take_id'],
+                'review_id':t.get('source_review_id'),'reason':str(exc),
+                'source_segments':[{'take_id':t['take_id'],'start':t['source_start'],'end':t['source_end']}],
+                'explanation':'此段原音复查证据不可用，不使用旧结果或偷偷回退到另一份识别；当前剪后音轨与字幕仍可读取，需恢复证据或重新复查原音。'})
+            return []
+    clues=source_checks.findings(mapping,caps,resolve_caps=source_caps)+missing
     result=[]
     cut_edges={c['take_id']:c.get('edge_metrics',{}) for c in p['voice_compilation'].get('cut_reviews',[])}
     for index,t in enumerate(mapping):
@@ -90,11 +104,13 @@ def rows_for(p,r):
         repeat=any('repeat' in x['kind'] or 'restart' in x['kind'] for x in selected)
         repeat=repeat or any(r['issues'][i]['kind']=='asr_repeat_candidate' for i in differences)
         # Heuristics order the queue, never suppress evidence or decide edits.
-        priority=3 if repeat or flags or edge_flags or (text and not actual) else 2 if score<.8 or selected else 1 if differences else 0
+        source_unavailable=any(x['kind']=='source_review_unavailable' for x in selected)
+        priority=3 if repeat or flags or edge_flags or source_unavailable or (text and not actual) else 2 if score<.8 or selected else 1 if differences else 0
         result.append({'index':index,'take_id':t['take_id'],'start':t['start'],'end':t['end'],
             'source_start':t['source_start'],'source_end':t['source_end'],'display_text':text,'recognized_text':actual,
             'caption_indices':[i for i,_ in displays],'difference_indices':differences,'text_similarity':round(score,3),
-            'source_candidate_count':len(selected),'timing_candidates':flags,'cut_edge_candidates':edge_flags,'priority':priority})
+            'source_candidate_count':len(selected),'source_evidence_available':not source_unavailable,
+            'timing_candidates':flags,'cut_edge_candidates':edge_flags,'priority':priority})
     return result,clues
 
 def read(p,r,args):
@@ -116,7 +132,9 @@ def read(p,r,args):
         stop=min(cursor+30,end);windows.append({'start':round(cursor,6),'seconds':round(stop-cursor,6)})
         cursor=stop
     display_match=next((x for x in content_audit.analyze(p)['alignment'] if x['take_id']==tid),None)
-    spoken_matches=content_audit.align(checks.selected_rows(p['voice_compilation']['mapping'],r['transcript']),content_audit.script_lines(p.get('script','')))
+    # Script retrieval is independent per row. Do not realign the entire film
+    # every time the agent opens one take; retain the full script for ambiguity.
+    spoken_matches=content_audit.align(checks.selected_rows([t],r['transcript']),content_audit.script_lines(p.get('script','')))
     spoken_match=next((x for x in spoken_matches if x['take_id']==tid),None)
     spoken=bool(spoken_match and spoken_match['status']=='matched')
     alignment=spoken_match if spoken else display_match
@@ -127,5 +145,5 @@ def read(p,r,args):
         'script_candidate':alignment,'script_match_basis':'compiled_asr' if spoken else 'display_captions',
         'display_script_candidate':display_match,'source_candidates':selected,'available_source_reviews':available,
         'source_review_excerpts':source_excerpts(p,t,available),
-        'source_review_windows':windows,'scope':SCOPE,
+        'source_review_windows':windows,'scope':SCOPE,'interpretation_limits':LIMITS,
         'next':'疑似原音问题先narration_source_verify取证。仅字幕错字用captions_refine；仅字幕时间错位可captions_rebuild_take，显式提交覆盖全部words的半开索引分组及文字。不能以字幕重建代替剪掉原音重录。'}
