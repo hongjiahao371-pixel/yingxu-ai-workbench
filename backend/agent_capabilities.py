@@ -17,7 +17,7 @@ def read(args):
             'resume':['workbench_status','project_handoff','project_read(section=editing_rules)','timeline_read'],
             'style':['style_pack_list','style_pack_apply(dry_run=true)','style_pack_apply(dry_run=false)','run_job(kind=timeline_preview)','revision_diff'],
             'review':['workflow_read','review_context','inspect_frame','visual_edit / production_edit','run_job(kind=timeline_preview)','revision_diff'],
-            'transfer':['editor_formats 查询格式与限制及 client_checks 的实机版本验证范围；不能把短片验证当成本项目验收','editor_handoff(target=premiere/resolve/jianying/otio, mode=source/finished)','job_status 等待 done，读取报告与目录','剪映 11.8 保存后会加密，交接时保留原始明文副本；加密工程不直接回导','editor_import(dry_run=true) 检查外部工程','editor_import(dry_run=false, inspection_token=本次凭据) 创建独立副本；job_status 到 done 后再切换新项目','映序工程整体迁移仍使用 project_package / project_import_package'],
+            'transfer':['editor_formats 查询格式与限制及 client_checks 的实机版本验证范围；不能把短片验证当成本项目验收','editor_handoff(target=premiere/resolve/jianying/otio, mode=source/finished, audio_layout=mix/stems/original)；分轨不含母带处理，参考混音不叠加播放','job_status 等待 done，读取报告与目录','剪映 11.8 保存后会加密，交接时保留原始明文副本；加密工程不直接回导','editor_import(dry_run=true) 检查外部工程','editor_import(dry_run=false, inspection_token=本次凭据) 创建独立副本；job_status 到 done 后再切换新项目','映序工程整体迁移仍使用 project_package / project_import_package'],
             'evaluation':['用户先在界面确认目标并创建试验副本','在副本完成编辑与实际导出','evaluation_check']},
         'rules':[
             'MCP 暴露通用工具；外部宿主负责遵守用户授权和所选范围，工程层仍检查版本、来源、锁定与人工保护。',

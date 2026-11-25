@@ -125,3 +125,5 @@ python -X utf8 -m pytest tests/test_agent_studio_integration.py -q
 
 
 0.19.11 增加持久化问题处理队列，内外部 Agent 共用 `diagnostic_read` / `diagnostic_update`。读完检查还须登记具体判断及依据；`needs_fix` 继续实际返修，`deferred` 保留未解决原因，`not_an_error` 须有依据。禁止手写 `fixed`，修改后重新检查不再检出也不代表质量验收。内置 Agent 会在还有未判断或待返修项时继续提示，口播候选不能仅凭文字关闭，画面扫描排除误报需要当前导出的前中后实际抽帧及解读。已登记队列中的未解决项会阻止交付复制；待复核不会驱使模型无限盲改。网页“问题处理清单”显示当前及历史判断。详见[问题处理与复查](diagnostic-loop-v0.19.11.md)。
+
+0.19.12 的 `editor_handoff` 可传 `audio_layout=mix/stems/original`。默认 `mix` 保持兼容；`stems` 导出工作台独立声音轨（母带处理前），`original` 保留本版起导入的音频剪点。不要对整轨混音承诺自动拆轨；不得把旁附的参考混音再次叠加到分轨工程。读取结果中的 `audio_tracks`、`audio_clips`、`reference_mix` 和 `warnings`，并区分结构回读与客户端实际验收。详见[分轨交接](editor-audio-v0.19.12.md)。

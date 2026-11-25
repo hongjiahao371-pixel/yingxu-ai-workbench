@@ -8,13 +8,10 @@ def stereo_export(root):
     """FCP7 represents a stereo clip as two linked, explicitly routed tracks."""
     audio = root.find('.//sequence/media/audio')
     tracks = audio.findall('track') if audio is not None else []
-    if len(tracks) != 1 or len(tracks[0].findall('clipitem')) != 1:
-        raise ValueError('XML export expected one complete stereo mix')
-    original = tracks[0]
-    original_clip = original.find('clipitem')
-    file_id = original_clip.find('file').get('id')
-    clip_ids = [original_clip.get('id'), original_clip.get('id') + '-right']
-    audio.remove(original)
+    if audio is None:
+        raise ValueError('XML export has no audio section')
+    for original in tracks:
+        audio.remove(original)
     ET.SubElement(audio, 'numOutputChannels').text = '2'
     outputs = ET.SubElement(audio, 'outputs')
     for channel in (1, 2):
@@ -22,26 +19,32 @@ def stereo_export(root):
         for key, value in [('index', channel), ('numchannels', 1), ('downmix', 0)]:
             ET.SubElement(group, key).text = str(value)
         ET.SubElement(ET.SubElement(group, 'channel'), 'index').text = str(channel)
-        track = copy.deepcopy(original)
-        track.set('premiereTrackType', 'Stereo')
-        track.set('currentExplodedTrackIndex', str(channel - 1))
-        track.set('totalExplodedTrackCount', '2')
-        clip = track.find('clipitem')
-        clip.set('id', clip_ids[channel - 1])
-        clip.set('premiereChannelType', 'stereo')
-        if channel == 2:
-            clip.remove(clip.find('file'))
-            ET.SubElement(clip, 'file', id=file_id)
-        source = ET.SubElement(clip, 'sourcetrack')
-        ET.SubElement(source, 'mediatype').text = 'audio'
-        ET.SubElement(source, 'trackindex').text = str(channel)
-        for index, clip_id in enumerate(clip_ids, 1):
-            link = ET.SubElement(clip, 'link')
-            for key, value in [('linkclipref', clip_id), ('mediatype', 'audio'),
-                               ('trackindex', index), ('clipindex', 1), ('groupindex', 1)]:
-                ET.SubElement(link, key).text = str(value)
-        ET.SubElement(track, 'outputchannelindex').text = str(channel)
-        audio.append(track)
+    for ti, original in enumerate(tracks):
+        for channel in (1, 2):
+            track = copy.deepcopy(original)
+            track.set('premiereTrackType', 'Stereo')
+            track.set('currentExplodedTrackIndex', str(channel - 1))
+            track.set('totalExplodedTrackCount', '2')
+            for ci, clip in enumerate(track.findall('clipitem'), 1):
+                file_id = clip.find('file').get('id')
+                clip_ids = [clip.get('id'), clip.get('id') + '-right']
+                clip.set('id', clip_ids[channel - 1])
+                clip.set('premiereChannelType', 'stereo')
+                if channel == 2:
+                    clip.remove(clip.find('file'))
+                    ET.SubElement(clip, 'file', id=file_id)
+                for node in clip.findall('sourcetrack') + clip.findall('link'):
+                    clip.remove(node)
+                source = ET.SubElement(clip, 'sourcetrack')
+                ET.SubElement(source, 'mediatype').text = 'audio'
+                ET.SubElement(source, 'trackindex').text = str(channel)
+                for index, clip_id in enumerate(clip_ids, 1):
+                    link = ET.SubElement(clip, 'link')
+                    for key, value in [('linkclipref', clip_id), ('mediatype', 'audio'),
+                                       ('trackindex', ti * 2 + index), ('clipindex', ci), ('groupindex', 1)]:
+                        ET.SubElement(link, key).text = str(value)
+            ET.SubElement(track, 'outputchannelindex').text = str(channel)
+            audio.append(track)
 
 
 def fixed_level(effect):
@@ -104,7 +107,7 @@ def read_audio(root, sequence, fps, issue):
             source_duration = (float(clip.findtext('out', '0')) / hz) - source_in
             if abs(source_duration - duration) > 1 / max(hz, fps) + 1e-6:
                 issue('speed', '音频源时长与时间线不一致，需先渲染变速')
-            row = dict(track=ti, name=clip.findtext('name', '音频'), path=file.findtext('pathurl'),
+            row = dict(track=ti, track_name=track.findtext('name', f'原音轨 {ti+1}'), name=clip.findtext('name', '音频'), path=file.findtext('pathurl'),
                        start=start, duration=duration, source_in=source_in, gain=1, image=False)
             source = clip.find('sourcetrack')
             if source is not None:
@@ -120,6 +123,8 @@ def read_audio(root, sequence, fps, issue):
                     pan = float(track.get('PannerCurrentValue', '.5'))
                     if not valid or pan != .5:raise ValueError()
                     row.update(source_channel=src - 1, output_channel=dst - 1)
+                    pair=sorted({link.findtext('linkclipref') for link in clip.findall('link') if link.findtext('mediatype')=='audio' and link.findtext('linkclipref')})
+                    if len(pair)==2 and clip.get('id') in pair:row['stereo_pair']=pair
                 except (TypeError, ValueError):
                     issue('channels', 'XML 音频声道或声像不是已支持的立体声路由，请先导出立体声混音')
             elif track.find('outputchannelindex') is not None:

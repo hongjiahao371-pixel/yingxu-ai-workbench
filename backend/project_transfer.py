@@ -120,6 +120,11 @@ def rebound(data,mapping):
     for f in data['files']:
         replacements[f['fingerprint']]=core.fingerprint(mapping[f['source']])
     q=transform(data['project'],replacements)
+    from .editor_audio import recipe,binding
+    original=recipe(data['project'])
+    if original and original.get('binding')==binding(data['project']):
+        # Paths are refreshed only after the package verified byte-identical media.
+        recipe(q)['binding']=binding(q)
     from . import narration,sound_design as sd
     if q.get('voice_compilation'):
         c=q['voice_compilation'];c.update(takes_signature=narration.digest(q.get('voice_takes',[])),listening_signature=narration.digest(q.get('listening',[])))
@@ -170,9 +175,9 @@ def import_package(args):
     if q.get('production'):pr.validate(q['production']['plan'],q)
     core.save_project(q);return dict(result,project_id=q['id'])
 
-def handoff(pid,task,revision,target='otio',mode='source'):
+def handoff(pid,task,revision,target='otio',mode='source',audio_layout='mix'):
     from .editor_interchange import export_project
-    return export_project(pid,task,revision,target,mode)
+    return export_project(pid,task,revision,target,mode,audio_layout)
 
 def source_handoff(pid,task,revision):
     import opentimelineio as otio

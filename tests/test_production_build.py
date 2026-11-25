@@ -189,3 +189,13 @@ def test_raw_narration_to_storyboard_to_native_finishing(project,tmp_path):
     m=q['production']['plan'];assert sum(s['kind']=='listening' for s in m['scenes'])==1
     assert len(q['voice_takes'])==2 and all('录错' not in c['text'] for c in m['captions'])
     out=render.render_project(p['id'],Task());assert out['checks']['frames']==426 and out['checks']['audio_bitstream_identical']
+    from backend import editor_interchange
+    q=core.get_project(p['id']);unchanged=copy.deepcopy(q)
+    handoff=editor_interchange.export_project(q['id'],Task(),q['revision'],'resolve','finished','stems')
+    assert handoff['audio_tracks']==3 and handoff['captions_baked'] and not handoff['mastering_applied_to_tracks']
+    assert Path(handoff['reference_mix']).is_file()
+    for role in ('voice','music','sfx','listening'):
+        original,_=sf.read(folder/f'stem_{role}.wav')
+        exported,_=sf.read(Path(handoff['folder'])/'stems'/f'stem_{role}.wav')
+        assert np.array_equal(original,exported)
+    assert core.get_project(p['id'])==unchanged

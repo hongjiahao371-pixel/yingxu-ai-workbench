@@ -172,9 +172,9 @@ def start_job(pid,body):
             if type(body.get('include_media',True)) is not bool:raise ValueError('素材打包选项无效')
             return submit(pid,'整理可迁移工程',lambda t:project_transfer.package(pid,t,revision,body.get('include_media',True)))
         if kind=='editor_handoff':
-            target=body.get('target','otio');mode=body.get('mode','source')
-            if target not in ('otio','premiere','resolve','jianying') or mode not in ('source','finished'):raise ValueError('交接软件或模式无效')
-            return submit(pid,'导出剪辑软件交接工程',lambda t:project_transfer.handoff(pid,t,revision,target,mode))
+            target=body.get('target','otio');mode=body.get('mode','source');audio_layout=body.get('audio_layout','mix')
+            if target not in ('otio','premiere','resolve','jianying') or mode not in ('source','finished') or audio_layout not in ('mix','stems','original'):raise ValueError('交接软件或模式无效')
+            return submit(pid,'导出剪辑软件交接工程',lambda t:project_transfer.handoff(pid,t,revision,target,mode,audio_layout))
         from .production import number
         start=number(body.get('start',0),0,10800,'预览起点');seconds=number(body.get('seconds',15),.1,60,'预览长度')
         if start>=sum(s['frames'] for s in p['scenes'])/p['fps']:raise ValueError('预览起点超出时间线')

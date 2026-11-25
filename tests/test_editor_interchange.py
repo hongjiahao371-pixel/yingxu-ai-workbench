@@ -167,3 +167,104 @@ def test_import_api_inspect_then_background_copy_and_schema_checks(project):
         assert core.get_project(project['id'])==project
         bad=client.post('/api/projects/'+project['id']+'/jobs',headers=headers,json={'kind':'editor_handoff','expected_revision':0,'target':'prproj'})
         assert bad.status_code==400
+
+
+def imported(path):
+    args={'path':str(path)};check=bridge.inspect_import(args)
+    assert check['can_import'],check['issues']
+    result=bridge.import_project({**args,'inspection_token':check['inspection_token']},Task())
+    return core.get_project(result['project_id'])
+
+
+@pytest.mark.parametrize('target',['premiere','resolve','jianying','otio'])
+def test_editable_audio_gaps_overlap_and_repeated_roundtrips(project,tmp_path,target):
+    p=project;path=tmp_path/'audio-edits.otio'
+    timeline=write_otio(path,Path(p['assets'][0]['path']),Path(p['mix_path']))
+    # A third track overlaps the first two, with distinct source offsets.
+    rt=otio.opentime.RationalTime;tr=otio.opentime.TimeRange
+    track=otio.schema.Track(name='背景音',kind='Audio')
+    track.append(otio.schema.Gap(source_range=tr(rt(0,30),rt(15,30))))
+    track.append(otio.schema.Clip(name='叠加音频',media_reference=otio.schema.ExternalReference(target_url=Path(p['mix_path']).as_uri()),source_range=tr(rt(30,30),rt(60,30))))
+    timeline.tracks.append(track);otio.adapters.write_to_file(timeline,str(path))
+    q=imported(path);before=copy.deepcopy(q)
+    reference,sr=sf.read(q['mix_path']);assert sr==48000
+    for turn in range(2):
+        out=bridge.export_project(q['id'],Task(),q['revision'],target,audio_layout='original')
+        assert out['audio_tracks']==3 and out['audio_clips']==3
+        assert not out['application_verified'] and Path(out['reference_mix']).exists()
+        q=imported(out['path']);actual,sr=sf.read(q['mix_path'])
+        assert actual.shape==reference.shape and np.allclose(actual,reference,atol=2e-7)
+    assert core.get_project(before['id'])==before
+
+
+@pytest.mark.parametrize('target',['premiere','resolve','jianying','otio'])
+def test_workbench_stems_keep_listening_clear_and_reference_outside_timeline(project,tmp_path,target):
+    p=project;p.update(audio_mode='narration',narration=p['mix_path'],auto_sfx=True)
+    music=tmp_path/'背景音乐.wav';sf.write(music,np.ones((144000,2),np.float32)*.04,48000,subtype='FLOAT')
+    p['music']=str(music);p['scenes'][0]['title']='出场'
+    listening=tmp_path/'试听.wav';sf.write(listening,np.tile([.02,-.03],(144000,1)),48000,subtype='FLOAT')
+    p['assets'].append({'id':'test-audio','name':'试听原录音','path':str(listening),'kind':'audio',**media.probe(listening)})
+    p['listening']=[{'asset_id':'test-audio','start':1,'end':2,'source_in':0,'gain_db':0}]
+    core.save_project(p)
+    out=bridge.export_project(p['id'],Task(),p['revision'],target,audio_layout='stems')
+    assert out['audio_tracks']==4 and not out['mastering_applied_to_tracks']
+    assert any('母带' in w for w in out['warnings'])
+    check=bridge.inspect_import({'path':out['path']});assert check['can_import'],check['issues']
+    assert all(Path(a['path'])!=Path(out['reference_mix']) for a in check['audio'])
+    folder=Path(out['folder']);stems=[sf.read(folder/f'stem_{role}.wav',dtype='float32')[0] for role in ('voice','music','sfx','listening')]
+    assert all(not np.any(stem[48000:96000]) for stem in stems[:3])
+    assert np.max(np.abs(stems[3][:48000]))==0 and np.max(np.abs(stems[3][96000:]))==0
+    q=imported(out['path']);actual,_=sf.read(q['mix_path'],dtype='float32')
+    assert np.allclose(actual,sum(stems),atol=2e-7)
+
+
+@pytest.mark.parametrize('change',['ranges','duration','mix_bytes','clip_bytes','audio_mode'])
+def test_original_audio_recipe_rejects_stale_sound(project,tmp_path,change):
+    out=bridge.export_project(project['id'],Task(),0,'otio');q=imported(out['path'])
+    if change=='ranges':q['audio_ranges']=[[1,3]]
+    elif change=='duration':q['scenes'][0]['frames']-=1
+    elif change=='audio_mode':q['audio_mode']='narration'
+    elif change=='mix_bytes':Path(q['mix_path']).write_bytes(b'changed')
+    else:Path(q['interchange']['editable_audio']['clips'][0]['path']).write_bytes(b'changed')
+    core.save_project(q)
+    with pytest.raises(ValueError,match='变化|失效'):
+        bridge.export_project(q['id'],Task(),q['revision'],'otio',audio_layout='original')
+
+
+def test_original_audio_after_visual_edit_and_portable_migration(project,tmp_path):
+    out=bridge.export_project(project['id'],Task(),0,'otio');q=imported(out['path'])
+    q['scenes'][0]['exposure']=.1;core.save_project(q)
+    package=project_transfer.package(q['id'],Task(),q['revision'])
+    moved=project_transfer.import_package({'folder':package['folder'],'dry_run':False})
+    q2=core.get_project(moved['project_id'])
+    assert q2['mix_path']!=q['mix_path']
+    exported=bridge.export_project(q2['id'],Task(),q2['revision'],'premiere',audio_layout='original')
+    q3=imported(exported['path']);a,_=sf.read(q['mix_path']);b,_=sf.read(q3['mix_path'])
+    assert np.allclose(a,b,atol=2e-7)
+
+
+def test_subframe_audio_not_silently_rounded_for_xml(project,tmp_path):
+    path=tmp_path/'subframe.otio';t=write_otio(path,Path(project['assets'][0]['path']),Path(project['mix_path']))
+    t.tracks[1].insert(0,otio.schema.Gap(source_range=otio.opentime.TimeRange(otio.opentime.RationalTime(0,48000),otio.opentime.RationalTime(37,48000))))
+    otio.adapters.write_to_file(t,str(path));q=imported(path)
+    with pytest.raises(ValueError,match='非整帧'):
+        bridge.export_project(q['id'],Task(),q['revision'],'premiere',audio_layout='original')
+    for target in ('otio','jianying'):
+        out=bridge.export_project(q['id'],Task(),q['revision'],target,audio_layout='original')
+        other=imported(out['path']);a,_=sf.read(q['mix_path']);b,_=sf.read(other['mix_path'])
+        assert np.allclose(a,b,atol=2e-7)
+
+
+def test_mixed_audio_cannot_be_faked_into_stems(project):
+    with pytest.raises(ValueError,match='不能分离'):
+        bridge.export_project(project['id'],Task(),0,'jianying',audio_layout='stems')
+    with pytest.raises(ValueError,match='没有保留'):
+        bridge.export_project(project['id'],Task(),0,'resolve',audio_layout='original')
+
+
+def test_audio_tail_past_last_video_frame_is_not_silently_truncated(project,tmp_path):
+    path=tmp_path/'audio-tail.otio';t=write_otio(path,Path(project['assets'][0]['path']),Path(project['mix_path']))
+    t.tracks[2].insert(0,otio.schema.Gap(source_range=otio.opentime.TimeRange(otio.opentime.RationalTime(0,48000),otio.opentime.RationalTime(37,48000))))
+    otio.adapters.write_to_file(t,str(path))
+    r=bridge.inspect_import({'path':str(path)})
+    assert not r['can_import'] and any(i['code']=='audio_tail' for i in r['issues'])

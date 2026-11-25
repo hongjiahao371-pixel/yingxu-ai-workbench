@@ -60,9 +60,9 @@ def read_file(path):
     return path.read_bytes()
 
 def capabilities():
-    return {'targets':TARGETS,'export_modes':['source','finished'],
+    return {'targets':TARGETS,'export_modes':['source','finished'],'audio_layouts':['mix','stems','original'],
         'imports':['Final Cut Pro 7 XML (.xml)','OpenTimelineIO (.otio)','剪映明文草稿 draft_content.json'],
-        'preserved':['顺序剪点、原片入点、画面空隙','本地素材引用','音频剪点与固定音量（导入合成完整混音）','SRT 字幕文字与时间'],
+        'preserved':['顺序剪点、原片入点、画面空隙','本地素材引用','音频剪点、固定音量和立体声路由；导入同时保存混音和可再交接的音频片段','工作台口播/BGM/音效/试听分轨（母带处理前），另附参考混音','SRT 字幕文字与时间'],
         'limits':['不直接读写 .prproj / .drp，也不把 XML 改扩展名伪装原生工程','不支持加密剪映草稿或保证所有剪映版本兼容','重叠视频、嵌套、转场和变速需先在原软件整理或渲染','原生效果需明确选择只取剪点，或使用保留成片画面交接','当前工作台导入接受整数帧率；非整数帧率不擅自重定时'],
         'application_verified':False, 'client_checks':client_checks(),
         'verification_scope':'版本实测使用独立短片；不代表每个导出工程都已在目标软件验收。'}
@@ -74,12 +74,18 @@ def _source_warnings(p):
     if any(a.get('lut') for a in p['assets']):names.append('LUT')
     return (['原片模式未转换标识、调色、LUT、增稳、裁剪或打码：'+str(len(names))+' 处；需保留外观请用成片画面模式。'] if names else [])
 
-def export_project(pid,task,revision,target='otio',mode='source'):
+def export_project(pid,task,revision,target='otio',mode='source',audio_layout='mix'):
     import opentimelineio as otio
     from .project_transfer import source_handoff
     if target not in TARGETS or mode not in ('source','finished'):raise ValueError('交接软件或模式无效')
     p=core.get_project(pid)
     if p['revision']!=revision:raise ValueError('工程版本已变化')
+    from . import editor_audio
+    editor_audio.validate(p,audio_layout)
+    from .production_build import input_paths
+    inputs=input_paths(p)
+    if p.get('production'):inputs.append(p['production']['plan']['audio'])
+    input_stamps={path:pr.stamp(path) for path in inputs}
     assets={a['id']:a for a in p['assets']}
     if mode=='source' and any(assets[s['asset_id']]['kind']=='graphic' for s in p['scenes']):raise ValueError('时间线含代码图形，请先完整渲染并选择“保留成片画面”，避免交接为空画面')
     final=None
@@ -111,7 +117,11 @@ def export_project(pid,task,revision,target='otio',mode='source'):
     timeline.tracks.metadata['fcp_xml']={'media':{'video':{'format':{'samplecharacteristics':{'width':str(p['width']),'height':str(p['height']),'pixelaspectratio':'square','fielddominance':'none'}}}}}
     timeline.metadata['fcp_xml']=copy.deepcopy(dict(timeline.tracks.metadata['fcp_xml']))
     warnings=_source_warnings(p) if not final else ['调色、标识、打码与字幕已烘焙进画面，按原镜头剪点分段，不能作为原生效果单独修改。']
-    warnings+=['声音交接为完整混音，不是原软件的可编辑分轨。']
+    if audio_layout=='mix':warnings+=['声音交接为完整混音，不是原软件的可编辑分轨。']
+    else:
+        rows,audio_warnings=editor_audio.track_rows(p,folder,task,audio_layout,target)
+        editor_audio.replace_tracks(timeline,rows,fps,target)
+        warnings+=audio_warnings
     if quantized:warnings.append(str(len(quantized))+' 个非整帧入点按 XML 序列帧率就近对齐（最多半帧），详见报告。')
     caps=folder/'captions.srt';caps.write_text(media.srt_text(p.get('captions',[])),encoding='utf-8-sig')
     otio.adapters.write_to_file(timeline,str(folder/'timeline.otio'))
@@ -123,15 +133,21 @@ def export_project(pid,task,revision,target='otio',mode='source'):
         check=_read_draft(path,read_file(path))
         expected=[(sum(s['frames'] for s in p['scenes'][:i])/fps,s['frames']/fps) for i,s in enumerate(p['scenes'])]
         if len(check['video'])!=len(expected) or any(abs(r['start']-a)>1e-5 or abs(r['duration']-b)>1e-5 for r,(a,b) in zip(check['video'],expected)):raise ValueError('剪映草稿剪点回读失败')
+        for row in check['audio']:
+            row['path']=local_path(row['path'],folder);row['track']-=1
+        editor_audio.verify_rows(editor_audio.expected_rows(timeline,folder),check['audio'])
         warnings.append('已在剪映 11.8 用短片验证导入与渲染；该版本保存后会加密草稿，不能直接回导。其他版本需用副本核对。')
         if mode=='source' and p.get('captions'):warnings.append('剪映文字使用基础字幕样式，保留文字与时间，不保证字体排版与工作台一致。')
     else:path=folder/'timeline.otio';_verify_roundtrip(timeline,otio.adapters.read_from_file(str(path)))
     task.check()
     if core.get_project(pid)['revision']!=revision or (final and pr.stamp(final['path'])!=final_stamp):raise ValueError('交接期间工程或成片已变化，请重新导出')
-    report={'target':target,'mode':mode,'warnings':warnings,'roundtrip_verified':True,'application_verified':False,'client_check':client_check(target),'fps':fps,'frames':length,'caption_file':str(caps),'captions_baked':bool(final),'source_rounding':quantized}
+    if any(pr.stamp(path)!=stamp for path,stamp in input_stamps.items()):raise ValueError('交接期间来源素材或声音已变化，请重新导出')
+    editor_audio.validate(core.get_project(pid),audio_layout)
+    audio_rows=editor_audio.expected_rows(timeline,folder)
+    report={'target':target,'mode':mode,'audio_layout':audio_layout,'audio_tracks':len(timeline.tracks)-1,'audio_clips':len(audio_rows),'reference_mix':mix,'audio_stage':{'mix':'current_mix','stems':'pre_master_stems','original':'imported_edits'}[audio_layout],'mastering_applied_to_tracks':False if audio_layout=='stems' else None,'warnings':warnings,'roundtrip_verified':True,'application_verified':False,'client_check':client_check(target),'fps':fps,'frames':length,'caption_file':str(caps),'captions_baked':bool(final),'source_rounding':quantized}
     core.write_json(folder/'interchange-report.json',report)
     instructions=('Premiere：文件 → 导入 timeline.xml。达芬奇：导入时间线 → XML。字幕通过 captions.srt 单独导入。\n' if target in ('premiere','resolve') else '剪映：关闭客户端后，将 jianying_draft 文件夹复制到客户端设置中的草稿位置，并改为不重复的文件夹名称，再启动剪映。不要覆盖同名草稿。保留交接目录的明文原件；11.8 保存副本后会加密。\n' if target=='jianying' else '通过支持 OTIO 的软件导入 timeline.otio。\n')
-    instructions+=client_check(target)['summary']+'\n'
+    instructions+=client_check(target)['summary']+'\n参考混音（不要与分轨同时播放）：'+str(mix)+'\n'
     (folder/'说明.txt').write_text(instructions+'\n'+'\n'.join(warnings)+'\n素材仍引用本机原路径；换机器请连同素材迁移并重新连接。\n成片模式的 SRT 仅作备用，避免字幕再次叠加。\n本次自动检查文件结构和剪点，不代表已在目标软件验证。\n',encoding='utf8')
     return {**result,**report,'path':str(path),'scope':TARGETS[target]+' · '+('原片剪点' if mode=='source' else '保留成片画面')}
 
@@ -140,35 +156,39 @@ def _verify_roundtrip(a,b):
     for at,bt in zip(a.tracks,b.tracks):
         if len(at)!=len(bt):raise ValueError('交接片段数量回读不一致')
         for x,y in zip(at,bt):
+            if type(x)!=type(y):raise ValueError('交接片段类型回读不一致')
             for attr in ('start_time','duration'):
                 if abs(getattr(x.source_range,attr).to_seconds()-getattr(y.source_range,attr).to_seconds())>1e-5:raise ValueError('交接入点或时长回读不一致')
-            if local_path(x.media_reference.target_url,Path('.'))!=local_path(y.media_reference.target_url,Path('.')):raise ValueError('交接素材回读不一致')
+            if hasattr(x,'media_reference') and local_path(x.media_reference.target_url,Path('.'))!=local_path(y.media_reference.target_url,Path('.')):raise ValueError('交接素材回读不一致')
 
 def _verify_xml_roundtrip(timeline,path):
     check=_read_otio(path,read_file(path))
-    if check['issues'] or len(check['video'])!=len(timeline.tracks[0]) or len(check['audio'])!=2:
+    if check['issues'] or len(check['video'])!=len(timeline.tracks[0]):
         raise ValueError('XML 画面或立体声轨道回读失败')
-    for clips,rows in [(timeline.tracks[0],check['video']),([timeline.tracks[1][0]]*2,check['audio'])]:
+    for clips,rows in [(timeline.tracks[0],check['video'])]:
         for clip,row in zip(clips,rows):
             expected=(clip.range_in_parent().start_time.to_seconds(),clip.source_range.start_time.to_seconds(),clip.duration().to_seconds())
             if any(abs(row[key]-value)>1e-5 for key,value in zip(('start','source_in','duration'),expected)):
                 raise ValueError('XML 剪点回读不一致')
             if local_path(clip.media_reference.target_url,path.parent)!=local_path(row['path'],path.parent):raise ValueError('XML 素材回读不一致')
-    if [(r.get('source_channel'),r.get('output_channel'),r['gain']) for r in check['audio']]!=[(0,0,1),(1,1,1)]:
-        raise ValueError('XML 左右声道路由回读不一致')
+    from .editor_audio import expected_rows,verify_rows
+    for row in check['audio']:row['path']=local_path(row['path'],path.parent)
+    verify_rows(expected_rows(timeline,path.parent),check['audio'],xml=True)
 
 def _write_draft(p,timeline,folder,mode):
     import pyJianYingDraft as d
+    import opentimelineio as otio
     draft=d.DraftFolder(str(folder)).create_draft('jianying_draft',p['width'],p['height'],p['fps'],maintrack_adsorb=False)
-    draft.append_track(d.TrackSpec(d.TrackType.video,name='画面'))
-    draft.append_track(d.TrackSpec(d.TrackType.audio,name='完整混音'))
-    for track in timeline.tracks:
-        pos=0
+    for ti,track in enumerate(timeline.tracks):
+        video=track.kind=='Video';name='画面' if video else f'A{ti} · {track.name}'
+        draft.append_track(d.TrackSpec(d.TrackType.video if video else d.TrackType.audio,name=name))
         for clip in track:
+            if isinstance(clip,otio.schema.Gap):continue
+            pos=round(clip.range_in_parent().start_time.to_seconds()*1e6)
             start=round(clip.source_range.start_time.to_seconds()*1e6);duration=round(clip.duration().to_seconds()*1e6)
-            path=local_path(clip.media_reference.target_url,folder);video=track.kind=='Video'
+            path=local_path(clip.media_reference.target_url,folder)
             segment=(d.VideoSegment if video else d.AudioSegment)(path,d.Timerange(pos,duration),source_timerange=d.Timerange(start,duration),volume=0.0 if video else 1.0)
-            draft.add_segment(segment,'画面' if video else '完整混音');pos+=duration
+            draft.add_segment(segment,name)
     if mode=='source' and p.get('captions'):
         draft.append_track(d.TrackSpec(d.TrackType.text,name='字幕'))
         for c in p['captions']:
@@ -191,7 +211,7 @@ def _issue(result,code,message,blocking=True):
 
 def _base(name,fps,width=1920,height=1080):
     return {'name':str(name or '外部工程')[:200],'fps':fps,'width':width,'height':height,'duration':0,'video':[],'audio':[],'captions':[],'issues':[],'tracks':[],
-        'warnings':['字幕导入保留文字与时间，字体、位置和样式使用工作台设置。','音频导入合成为整轨混音，源分轨清单随副本保存。','按文件名重新连接的素材仅核对可读性与时长，不代表与原素材内容相同。']}
+        'warnings':['字幕导入保留文字与时间，字体、位置和样式使用工作台设置。','音频导入生成混音供工作台播放，同时保存可交接的分轨片段与剪点；原音量和声道路由已烘焙。','按文件名重新连接的素材仅核对可读性与时长，不代表与原素材内容相同。']}
 
 def _read_draft(path,raw):
     try:data=json.loads(raw.decode('utf-8-sig'))
@@ -230,6 +250,7 @@ def _read_draft(path,raw):
                 if typ=='sound_channel_mappings' and ref.get('audio_channel_mapping',0):_issue(r,'channels','非默认声道映射尚不能转换')
             if m.get('crop') and m['crop']!={'upper_left_x':0.0,'upper_left_y':0.0,'upper_right_x':1.0,'upper_right_y':0.0,'lower_left_x':0.0,'lower_left_y':1.0,'lower_right_x':1.0,'lower_right_y':1.0}:_issue(r,'effects','素材裁剪不会转换',False)
             row={'track':ti,'name':m.get('material_name') or seg.get('id','片段'),'path':m.get('path') or m.get('media_path') or '', 'start':start,'duration':duration,'source_in':source_in,'gain':number(seg.get('volume',1),0,100),'image':m.get('type')=='photo'}
+            row['track_name']=track.get('name') or f'原音轨 {ti+1}'
             r['video' if kind=='video' else 'audio'].append(row)
             if kind=='video' and not row['image'] and row['gain']>0:r['audio'].append({**row,'optional_audio':True})
     return r
@@ -287,6 +308,7 @@ def _read_otio(path,raw):
             start=source.start_time.to_seconds()-(available.start_time.to_seconds() if available else 0)
             # FCP adapter preserves source timecode in available_range; imports use file-relative seconds.
             row={'track':ti,'name':child.name,'path':ref.target_url,'start':child.range_in_parent().start_time.to_seconds(),'duration':source.duration.to_seconds(),'source_in':start,'gain':1,'image':Path(unquote(ref.target_url)).suffix.lower() in media.IMAGE}
+            row['track_name']=track.name or f'原音轨 {ti+1}'
             r[kind].append(row)
     if xml:r['audio']=read_audio(root,seq,fps,lambda *args:_issue(r,*args))
     return r
@@ -360,6 +382,8 @@ def _inspect_import(args):
     if not r['video']:_issue(r,'empty','未找到可导入的视频片段')
     r['duration']=number(r['duration'],.000001);r['frames']=round(r['duration']*fps)
     if r['frames']<end:_issue(r,'duration','时间线总时长小于片段结束位置')
+    if any(row['start']+row['duration']>r['frames']/r['fps']+1/48000 for row in r['audio']):
+        _issue(r,'audio_tail','音频尾端超出序列的最后一个整帧；请先在源工程延长序列到下一整帧，避免截掉尾音')
     caps=args.get('captions_path','');caption_digest=None
     if caps:
         cp=Path(caps).resolve();content=read_file(cp);r['captions']=media.parse_srt(content.decode('utf-8-sig'));caption_digest=hashlib.sha256(content).hexdigest()
@@ -374,7 +398,7 @@ def _inspect_import(args):
     return r
 
 def public_inspection(r):
-    return {k:r[k] for k in ('name','fps','width','height','duration','frames','tracks','files','issues','warnings','can_import','inspection_token','source','ignore_effects')}|{'video_clips':len(r['video']),'audio_clips':len(r['audio']),'captions':len(r['captions']),'audio_policy':'保留剪点和固定音量，导入合成整轨；原分轨清单随副本保存','original_untouched':True}
+    return {k:r[k] for k in ('name','fps','width','height','duration','frames','tracks','files','issues','warnings','can_import','inspection_token','source','ignore_effects')}|{'video_clips':len(r['video']),'audio_clips':len(r['audio']),'captions':len(r['captions']),'audio_policy':'同时保存混音与可交接的分轨片段；原固定音量和声道路由已烘焙到片段','original_untouched':True}
 
 def import_project(args,task):
     r=inspect_import(args)
@@ -386,6 +410,8 @@ def import_project(args,task):
     shutil.copy2(r['source'],folder/('source'+Path(r['source']).suffix))
     core.write_json(folder/'import-plan.json',r)
     mixpath=folder/'import_mix.wav';count=round(r['frames']/r['fps']*48000)
+    from . import editor_audio
+    editable=[]
     mix=np.memmap(folder/'mix-buffer.f32',mode='w+',dtype='float32',shape=(count,2));mix[:]=0
     try:
         for i,row in enumerate(r['audio']):
@@ -398,7 +424,10 @@ def import_project(args,task):
             media.run(['ffmpeg','-v','error','-y','-ss',row['source_in'],'-i',row['path'],'-t',row['duration'],'-vn',*routing,'-ar','48000','-ac','2','-c:a','pcm_f32le',out],task,1800)
             samples,_=sf.read(out,dtype='float32',always_2d=True);lo=round(row['start']*48000);hi=min(count,round((row['start']+row['duration'])*48000));needed=hi-lo
             if len(samples)<needed-2:raise ValueError('实际音频不足，未填充或循环：'+row['name'])
-            if needed>0:mix[lo:hi]+=np.pad(samples[:needed],((0,max(0,needed-len(samples))),(0,0)))*row['gain']
+            if needed>0:
+                contribution=np.pad(samples[:needed],((0,max(0,needed-len(samples))),(0,0)))*row['gain']
+                mix[lo:hi]+=contribution
+                editable.append(editor_audio.preserve_clip(folder,i,row,contribution))
         # Float WAV preserves the source sum; no unrequested normalization or limiter.
         peak=0.
         with sf.SoundFile(mixpath,'w',samplerate=48000,channels=2,subtype='FLOAT') as stream:
@@ -408,6 +437,7 @@ def import_project(args,task):
     finally:
         mix.flush();del mix
         (folder/'mix-buffer.f32').unlink(missing_ok=True);(folder/'audio-part.wav').unlink(missing_ok=True)
+    editable=editor_audio.coalesce_stereo(editable,folder,task)
     assets=[];asset_by_path={}
     for row in r['video']:
         if row['path'] in asset_by_path:continue
@@ -430,6 +460,7 @@ def import_project(args,task):
         task.update(70+25*i/max(1,len(assets)),'整理导入素材缩略图');media.thumbnails(pid,a)
     task.check()
     if hashlib.sha256(read_file(Path(r['source']))).hexdigest()!=r['source_sha256'] or any(pr.stamp(k)!=v for k,v in r['media_stamps'].items()):raise ValueError('导入期间来源发生变化，没有提交新工程')
+    binding=editor_audio.binding({'fps':r['fps'],'scenes':scenes,'audio_mode':'mixed','mix_path':str(mixpath)})
     p=core.create_project(r['name']+' · 导入副本',id=pid,status='已导入 · 请复核',fps=r['fps'],width=r['width'],height=r['height'],assets=assets,scenes=scenes,captions=r['captions'],voice_duration=r['frames']/r['fps'],audio_mode='mixed',mix_path=str(mixpath),auto_sfx=False,caption_size=55,
-        interchange={'source':r['source'],'sha256':r['source_sha256'],'plan':str(folder/'import-plan.json'),'original_untouched':True,'losses':r['issues']},notes=['外部工程导入：请复核原片剪点与字幕；音频保留为整轨混音，原始分轨清单已保存。'])
+        interchange={'source':r['source'],'sha256':r['source_sha256'],'plan':str(folder/'import-plan.json'),'original_untouched':True,'losses':r['issues'],'editable_audio':{'binding':binding,'mix_sha256':pr.sha(mixpath),'clips':editable}},notes=['外部工程导入：请复核原片剪点与字幕；混音及可交接的音频片段已分别保存。'])
     return {**public_inspection(r),'project_id':p['id'],'folder':str(folder),'scope':'已创建独立导入副本，原工程未修改'}

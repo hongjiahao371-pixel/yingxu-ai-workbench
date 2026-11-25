@@ -72,6 +72,25 @@ def test_native_constant_volume_is_applied_once_per_channel(native):
     assert np.allclose(actual, expected*.25, atol=2e-7)
 
 
+@pytest.mark.parametrize('target',['premiere','resolve','jianying','otio'])
+def test_native_per_channel_gain_survives_editable_handoff(native,target):
+    path, expected, _, _ = native
+    root=ET.parse(path)
+    for effect,gain in zip(root.findall('.//audio/track/clipitem/filter/effect'),(.25,.5)):
+        effect.find('parameter/value').text=str(gain)
+    root.write(path,encoding='utf-8',xml_declaration=True)
+    report=bridge.inspect_import({'path':str(path)})
+    imported=bridge.import_project({'path':str(path),'inspection_token':report['inspection_token']},Task())
+    q=core.get_project(imported['project_id'])
+    assert len(q['interchange']['editable_audio']['clips'])==1
+    out=bridge.export_project(q['id'],Task(),q['revision'],target,audio_layout='original')
+    assert out['audio_tracks']==1
+    report=bridge.inspect_import({'path':out['path']})
+    again=bridge.import_project({'path':out['path'],'inspection_token':report['inspection_token']},Task())
+    actual,_=sf.read(core.get_project(again['project_id'])['mix_path'])
+    assert np.allclose(actual,expected*np.array([.25,.5]),atol=2e-7)
+
+
 @pytest.mark.parametrize('unsupported',['pan','pan_keyframes','surround','missing_channel'])
 def test_unsupported_routing_never_silently_loses_channels(native, unsupported):
     path, _, _, _ = native
