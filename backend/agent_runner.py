@@ -425,8 +425,12 @@ def worker(rid,job_runner,stop):
                 r.update(status='review',message=reason+'当前还需：'+detail+'。模型总结不代表整条任务完成。',summary=message['content']);break
     except Exception as e:r.update(status='error',message=clean(e)[:1800])
     finally:
+        if r.get('completion_target')=='export':r.pop('finish_checks',None)
         try:
             p=core.get_project(r['project_id']);r['check']=editorial.quality_report(p);r['final_revision']=p['revision'];r['workflow']=delivery.workflow_read({'project_id':p['id']})
+            if r.get('completion_target')=='export':
+                from . import agent_finish_checks
+                r['finish_checks']=agent_finish_checks.report(r,p,r['workflow'])
         except Exception:pass
         save(r)
         with RUN_LOCK,core.TASK_LOCK:

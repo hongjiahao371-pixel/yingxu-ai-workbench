@@ -1,4 +1,5 @@
 import copy
+import pytest
 from backend import agent_finish_checks as fc, core, content_audit, sound_tools
 from backend.agent_continuation import nudge
 from test_agent_runner import project
@@ -155,3 +156,30 @@ def test_current_narration_differences_and_gaps_are_separate(monkeypatch,project
     assert not tasks['verification_issues']['complete'] and not tasks['verification_gaps']['complete']
     status['current']=False
     assert any(t['key']=='narration_verify' for t in fc.report(run,p,{})['tasks'])
+
+
+@pytest.mark.parametrize('ending',['provider_error','budget'])
+def test_interrupted_after_edit_reports_current_unread_checks(project,monkeypatch,ending):
+    from backend import agent_runner as ar
+    from test_agent_runner import start,wait,response
+    p=project;p['script']='先看 X Clip'
+    p['captions'][0]['text']='先看 X Cllp';core.save_project(p)
+    replies=[response('workflow_read',{'project_id':p['id']},'before'),
+        response('captions_refine',{'project_id':p['id'],'expected_revision':0,
+            'reflow':False,'dry_run':False,'replacements':[
+                {'index':0,'expected_text':'先看 X Cllp','text':'先看 X Clip'}]},'edit')]
+    def model(*args):
+        if replies:return replies.pop(0),{}
+        raise ValueError('模型服务返回 402：Token Plan 用量上限')
+    monkeypatch.setattr(ar,'request_model',model)
+    run=wait(start(p,scope='full',completion_target='export',
+        request_limit=2 if ending=='budget' else None)['id'])
+    current=core.get_project(p['id'])
+    assert run['status']==('budget' if ending=='budget' else 'error')
+    assert current['revision']==run['final_revision']==1
+    assert current['captions'][0]['text']=='先看 X Clip'
+    assert run['finish_checks']['revision']==1
+    assert run['finish_checks']==fc.report(run,current,run['workflow'])
+    assert not run['finish_checks']['complete']
+    assert not run['finish_checks']['full_audio_review']
+    assert run['requests']==(2 if ending=='budget' else 3)
