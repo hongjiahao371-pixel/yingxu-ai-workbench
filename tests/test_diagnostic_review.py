@@ -125,6 +125,32 @@ def test_audio_cannot_be_dismissed_or_marked_fixed(project,monkeypatch):
     assert dr.read({'project_id':project['id']})['items'][0]['status']=='needs_recheck'
 
 
+def test_caption_wording_outside_edit_scope_is_not_an_error_dismissal(project,monkeypatch):
+    mock_group(monkeypatch,'content',{'kind':'caption_text_candidate','text':'带它进地铁','script_text':'戴着它进地铁'})
+    page=dr.read({'project_id':project['id']});request=args(project,page,'not_an_error')
+    request['items'][0].update(note='不涉及型号名，本轮不修改。',evidence='当前字幕和文稿型号一致，仅中文措辞不同。')
+    with pytest.raises(ValueError,match='不修改或超出本轮范围'):dr.update(request)
+    assert dr.state(project['id'])['records']==[]
+    request['items'][0]['status']='deferred'
+    assert dr.update(request)['summary']['deferred']==1
+
+
+def test_legacy_wording_dismissal_reopens_without_rewriting_history(project,monkeypatch):
+    mock_group(monkeypatch,'content',{'kind':'caption_text_candidate','text':'加持力','script_text':'夹持力'})
+    page=dr.read({'project_id':project['id']});dr.update(args(project,page,'deferred'))
+    old=dr.state(project['id']);old['records'][0]['status']='not_an_error'
+    core.write_json(dr.path(project['id']),old)
+    current=dr.read({'project_id':project['id']})
+    item=current['items'][0]
+    assert item['status']=='needs_recheck' and not item['decision_current']
+    assert '核对原音' in item['recheck_reason']
+    assert current['summary']['unresolved']==1 and not current['summary']['triage_complete']
+    assert dr.state(project['id'])==old
+    result=dr.update(args(project,current,'deferred'))
+    assert result['summary']['deferred']==1 and result['summary']['triage_complete']
+    assert not result['summary']['quality_accepted']
+
+
 def test_scan_requires_current_before_middle_after_frames(project,monkeypatch,tmp_path):
     row={'kind':'flash','start':1,'end':1+1/30}
     mock_group(monkeypatch,'export_scan',row)

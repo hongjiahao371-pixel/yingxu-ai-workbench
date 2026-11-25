@@ -151,16 +151,19 @@ def requirements(r):
 def add_requirement(r,text):
     rows=requirements(r);rows.append({'index':len(rows),'text':text,'source':'user','created':core.now()})
 
-def checkpoint(r):
+def checkpoint(r,force=False):
     if r.get('pending') or r.get('inflight'):return False
     before=len(core.dump(r['messages']))
-    if before<=CONTEXT_TRIGGER:return False
+    if before<=CONTEXT_TRIGGER and not force:return False
     rows=requirements(r);index=len(r.setdefault('checkpoints',[]));archive=folder(r['id'])/f'context_{index:06d}.json'
     core.write_json(archive,redact({'messages':r['messages'],'created':core.now(),'revision':r['observed_revision']}))
     wf=delivery.workflow_read({'project_id':r['project_id']})
     project=core.get_project(r['project_id'])
     current={'revision':wf['revision'],'stage':wf['stage'],'next_steps':wf['next_steps'],
         'open_issue_count':len(wf['open_issues']),'latest_export':({k:wf['latest_export'].get(k) for k in ('id','revision','kind','duration')} if wf['latest_export'] else None)}
+    if r.get('completion_target')=='export':
+        from . import agent_review_checkpoint
+        current['finishing_review']=agent_review_checkpoint.snapshot(r,project,wf)
     from . import narration
     current['narration_draft']=narration.draft_summary(project.get('narration_draft'))
     current['narration_draft_current']=narration.draft_current(project,project.get('narration_draft'))

@@ -555,4 +555,5 @@ def resume(rid,body,job_runner):
     r['messages'].append({'role':'user','content':continuation})
     r['request_limit']=limit;r['consecutive_errors']=0;r['observed_revision']=core.get_project(r['project_id'])['revision'];r['child_job']=None
     r.pop('unfinished_continuation',None);r.pop('continuation_stalled',None)
+    if target=='export':agent_history.checkpoint(r,force=True)
     return launch(r,job_runner)

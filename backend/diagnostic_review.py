@@ -13,6 +13,11 @@ STATUSES = ('needs_fix', 'deferred', 'not_an_error')
 ACTIONABLE = ('unreviewed', 'needs_recheck', 'needs_fix')
 
 
+def requires_original_audio(check, candidate):
+    return (check in ('verification_issues', 'verification_gaps')
+            or candidate.get('kind') == 'caption_text_candidate')
+
+
 def path(pid):
     return core.project_dir(pid) / 'diagnostic_review.json'
 
@@ -53,13 +58,17 @@ def view(p, groups=None, saved=None):
             binding = g['binding']
             if candidate.get('kind') == 'shot_product_candidate':
                 binding = digest([binding, p['revision'], artifact])
-            valid = old and old['binding'] == binding
+            unsupported_dismissal = (old and old['status'] == 'not_an_error'
+                                     and requires_original_audio(g['key'], candidate))
+            valid = old and old['binding'] == binding and not unsupported_dismissal
             item = {'id': ident, 'check': g['key'], 'label': g['label'],
                     'binding': binding, 'source_binding': g['binding'], 'candidate': candidate,
                     'status': old['status'] if valid else 'needs_recheck' if old else 'unreviewed'}
             if old:
                 item['decision'] = {k: old[k] for k in ('status', 'note', 'evidence', 'created', 'project_revision')}
                 item['decision_current'] = bool(valid)
+                if unsupported_dismissal:
+                    item['recheck_reason'] = '旧判断仅据文字排除了口播相关差异，需要核对原音；不修改或超出本轮范围不等于没有错误。'
             if g['key'] == 'export_scan':
                 item['required_frame_seconds'] = scan_frames(p, candidate)
             items.append(item)
@@ -136,8 +145,8 @@ def validate_evidence(p, item, update):
         raise ValueError('每条候选都需要具体判断及依据（各至少 8 个字符），不能只填已检查或已修复')
     if update['status'] != 'not_an_error':
         return
-    if item['check'] in ('verification_issues', 'verification_gaps'):
-        raise ValueError('口播差异或漏句不能仅凭文字认定无误；可返修后重新识别，或保留 deferred 待复核')
+    if requires_original_audio(item['check'], item['candidate']):
+        raise ValueError('口播差异、漏句或字幕中文措辞差异不能仅凭文字认定无误；不修改或超出本轮范围不等于没有错误。可返修后重新核对，或保留 deferred 待复核')
     visual = item['check'] == 'export_scan' or item['candidate'].get('kind') == 'shot_product_candidate'
     if not visual:
         return
