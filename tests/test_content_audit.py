@@ -66,6 +66,25 @@ def test_caption_variant_is_localized_without_editing_audio():
     assert p==before and not audit.analyze(p)['audio_verified']
 
 
+def test_split_caption_candidates_supply_exact_editable_rows():
+    p=project(overrides={2:LINES[2].replace('X Clip','X Cllp')})
+    p['captions'][3:4]=[{'start':12,'end':13.5,'text':'比如 X Cllp 采用的是'},
+                         {'start':13.5,'end':15.8,'text':'EAC 声学腔体'}]
+    p['captions'][3]['words']=[{'text':'不应发送整个逐字数组'}]*200
+    core.save_project(p)
+    row=next(x for x in issues(p,audit.KINDS[1]) if x['actual_term']=='X Cllp')
+    exact=row['caption_rows'][0]
+    assert exact=={'index':3,'start':12,'end':13.5,'text':'比如 X Cllp 采用的是'}
+    assert row['text']!=exact['text'] and '声学腔体' in row['text']
+    before=copy.deepcopy(p)
+    agent_api.execute('captions_refine',dict(project_id=p['id'],expected_revision=p['revision'],dry_run=False,reflow=False,
+        replacements=[dict(index=exact['index'],expected_text=exact['text'],text=exact['text'].replace(row['actual_term'],row['script_term']))]),None)
+    after=core.get_project(p['id'])
+    assert after['captions'][3]['text']=='比如 X Clip 采用的是'
+    assert after['captions'][4]==before['captions'][4]
+    assert after['voice_compilation']==before['voice_compilation']
+
+
 def test_distinct_model_numbers_and_real_script_vocabulary_not_typos():
     p=project(overrides={2:'比如 MR4BT 采用的是 EAC 声学腔体'})
     p['script']=p['script'].replace('X Clip','MR4')+'\n随后介绍 MR4BT 的接口'

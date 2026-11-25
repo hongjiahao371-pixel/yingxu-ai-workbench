@@ -4,7 +4,7 @@ import copy,json,re,threading,time
 from pathlib import Path
 from urllib.parse import urlparse
 import httpx
-from . import core,agent_api,editorial,delivery,agent_history
+from . import core,agent_api,editorial,delivery,agent_history,agent_toolbox
 from .model_stream import ModelResponseError,receive_sse
 
 RUN_LOCK=threading.RLock()
@@ -105,6 +105,10 @@ def request_model(config,messages,tools=None,vision=False):
     if effort:payload['reasoning_effort']=effort
     if tools:payload.update(tools=tools,tool_choice='auto')
     host=urlparse(base).hostname or ''
+    if host in ('api.minimax.cn','api.minimaxi.com','api.minimax.io'):
+        # Preserve interleaved reasoning across tool rounds and request usage
+        # explicitly; MiniMax otherwise omits accounting in streamed replies.
+        payload.update(reasoning_split=True,stream_options={'include_usage':True})
     if tools and (host=='open.bigmodel.cn' or host.endswith('.bigmodel.cn')) and payload['model'].startswith(('glm-5','glm-4.7','glm-4.6')):
         payload['tool_stream']=True
     headers={'Content-Type':'application/json'}
@@ -283,6 +287,8 @@ def execute_step(r,call,job_runner,stop):
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')
     function=call.get('function') or {};name=function.get('name','');args=execution_arguments(r,call)
     policy(r,name,args)
+    if r.get('toolbox_mode')==agent_toolbox.MODE:
+        r['toolbox_used']=list(dict.fromkeys(r.get('toolbox_used',[])+[name]))
     if core.get_project(r['project_id'])['revision']!=r['observed_revision']:raise ValueError('工程已被其他操作修改，请停止后核对版本再继续。')
     if name=='agent_history_read':return agent_history.read(dict(args,run_id=r['id']),active=r)
     if name in ('run_job','project_package','editor_handoff'):
@@ -306,7 +312,12 @@ def execute_step(r,call,job_runner,stop):
     if name=='inspect_frame' and args.get('asset_id'):
         a=next((a for a in core.get_project(r['project_id'])['assets'] if a['id']==args['asset_id']),None)
         if a:observed_fingerprint=core.fingerprint(a['path'])
-    value=agent_api.execute(name,args,job_runner)
+    effective_args={**args,'scope':r['scope']} if name=='agent_capabilities' and 'tool_groups' in args else args
+    value=agent_api.execute(name,effective_args,job_runner)
+    if name=='agent_capabilities' and 'tool_groups' in args:
+        # A model-supplied scope may describe capabilities, never change its authority.
+        value={**value,**agent_toolbox.activate(r,args)}
+        value['tool_groups']=agent_toolbox.catalog({t['function']['name'] for t in tool_defs(r['scope'],r.get('delivery_directory',''))})
     r['observed_revision']=core.get_project(r['project_id'])['revision']
     if name in ('inspect_frame','graphic_preview'):
         frame=value.pop('frame');image_id=core.uid();image_path=folder()/(r['id']+'_'+image_id+'.jpg')
@@ -358,8 +369,8 @@ def worker(rid,job_runner,stop):
                     log(r,'tool_done',name+' 已返回结果',revision=r['observed_revision'])
                 except Exception as e:
                     result={'error':clean(e)[:1800]};r['consecutive_errors']+=1
-                    from .agent_failure import narration_recovery
-                    recovery=narration_recovery(r,call)
+                    from .agent_failure import narration_recovery,caption_recovery
+                    recovery=caption_recovery(r,call) or narration_recovery(r,call)
                     if recovery:result['recovery']=recovery
                     log(r,'tool_error',name+'：'+result['error'])
                 if isinstance(result,dict) and not result.get('error'):
@@ -379,7 +390,9 @@ def worker(rid,job_runner,stop):
             if budget_exhausted(r):r.update(status='budget',message='本轮模型请求次数已用完；已完成修改保留，可追加次数继续。');break
             if agent_history.repair_tool_history(r):log(r,'history_repair','已从执行日志恢复历史调用与结果的对应关系；未重放任何操作。')
             if agent_history.checkpoint(r):log(r,'checkpoint','已整理长任务上下文，完整要求与工具结果可按步骤读取；不额外调用模型。')
-            reply=model_step(r,r['messages'],tool_defs(r['scope'],r.get('delivery_directory','')))
+            declared=agent_toolbox.definitions(r)
+            r['tool_context']=agent_toolbox.metrics(r,declared)
+            reply=model_step(r,r['messages'],declared)
             calls=reply.get('tool_calls') or []
             if len(calls)>8:raise ValueError('单次工具指令超过 8 项，未执行。请缩小任务范围。')
             ids=[x.get('id') for x in calls]
@@ -479,7 +492,10 @@ def start(pid,body,job_runner):
     prompt+=' 完整导出目标还会核对检查结果是否送入模型：workflow_read 的 diagnostic_read_coverage 给当前缺页与精确下一工具。按 next_offset 读完文稿/字幕/镜头候选、实际口播差异及漏句、配乐覆盖和导出扫描。读取检查结果不等于问题解决；确认错误要修复后重查，不能为消掉候选盲改正确内容，无法确认项明确保留。导出后仍有缺页时继续工具工作，不只汇报结束。'
     prompt+=' 检查候选还必须逐项处理：diagnostic_read(status=actionable,limit=5) 读取问题队列，diagnostic_update 写具体判断与依据。确认问题用 needs_fix，随后实际返修并重跑有关检查；禁止手写 fixed 或靠改状态假装修好。不能确认、需听审或超出授权范围的用 deferred 并解释原因，保留待复核，不盲改。not_an_error 需要确切依据，不能用于口播差异/漏句；画面扫描候选需按 required_frame_seconds 逐帧抽取并实际解读，单帧不能排除闪帧或跳变。每批最多10项，保存后刷新 review_revision；改动、重识别或新导出后旧判断可能失效。历史 no_longer_detected 不是质量验收。结束时列出所有待复核数量及具体原因，不用通用完成声明掩盖它们。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
+    prompt+=agent_toolbox.INSTRUCTION
+    prompt+=' 字幕候选的 text 可能合并了多条字幕；修改时必须使用 caption_rows 内对应编号的原文作为 expected_text。失败回执中的当前字幕也仅供重新核对，不能直接重放旧修改。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
+       'toolbox_mode':agent_toolbox.MODE,'toolbox_groups':[],'toolbox_used':[],
        'created':core.now(),'updated':core.now(),'status':'queued','message':'等待开始','requests':0,'request_limit':limit,'usage':[],'events':[],'delivery_directory':destination,
        'observed_revision':p['revision'],'starting_revision':p['revision'],'provider_signature':signature(config),'model':config['model'],'completion_target':target,
        'pending':[],'inflight':None,'child_job':None,'consecutive_errors':0,'summary':'',
@@ -527,6 +543,10 @@ def resume(rid,body,job_runner):
     from .agent_progress import INSTRUCTION
     continuation+=INSTRUCTION
     continuation+='\n完成目标：'+target+('。请继续到当前工程完整导出；阶段汇报不是完成。仍遵守次数、停止与错误保护，不授权额外复制。' if target=='export' else '。按本次具体要求执行并汇报。')
+    if r.get('toolbox_mode')!=agent_toolbox.MODE:
+        r['toolbox_mode']=agent_toolbox.MODE;r['toolbox_groups']=[]
+        r['toolbox_used']=list(dict.fromkeys(call.get('function',{}).get('name','') for m in r['messages'] for call in m.get('tool_calls',[])))
+        continuation+=agent_toolbox.INSTRUCTION
     agent_history.add_requirement(r,continuation)
     r['messages'].append({'role':'user','content':continuation})
     r['request_limit']=limit;r['consecutive_errors']=0;r['observed_revision']=core.get_project(r['project_id'])['revision'];r['child_job']=None

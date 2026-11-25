@@ -3,7 +3,14 @@ from . import runtime
 
 def read(args):
     from . import agent_api,agent_runner
+    from . import agent_toolbox
     scopes=[args['scope']] if args.get('scope') else ['inspect','labels','color','audio','full']
+    if 'tool_groups' in args:
+        groups=agent_toolbox.group_names(args)
+        allowed={t['function']['name'] for scope in scopes for t in agent_runner.tool_defs(scope)}
+        return {'version':runtime.VERSION, 'tool_groups':agent_toolbox.catalog(allowed),
+                'requested_groups':groups,
+                'scope':'内置 Agent 只加载实际启动范围内的工具。外部宿主仍用 tools/list 取得完整参数；此查询不授予权限。'}
     return {'version':runtime.VERSION,'mcp_tools':[t['name'] for t in agent_api.TOOLS],
         'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
         'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},

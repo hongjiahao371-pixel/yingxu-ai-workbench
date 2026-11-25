@@ -3,6 +3,34 @@ import json
 from . import core
 
 
+def caption_recovery(run, call):
+    """Return current display rows after a rejected edit, never auto-apply a guess."""
+    function = call.get('function') or {}
+    if function.get('name') != 'captions_refine' or run.get('scope') != 'full':
+        return None
+    try:
+        args = json.loads(function.get('arguments', '{}'))
+        if not isinstance(args, dict) or args.get('project_id') != run['project_id']:
+            return None
+        replacements = args.get('replacements')
+        if not isinstance(replacements, list):
+            return None
+        project = core.get_project(run['project_id'])
+        captions = project.get('captions', [])
+        indices = list(dict.fromkeys(x['index'] for x in replacements if isinstance(x,dict) and type(x.get('index')) is int and x['index']>=0))
+        rows = []
+        for index in indices[:8]:
+            row = {'index': index, 'exists': index < len(captions)}
+            if row['exists']:
+                row.update({key:captions[index][key] for key in ('start','end','text')})
+            rows.append(row)
+        return {'project_id':project['id'], 'current_revision':project['revision'],
+                'caption_rows':rows, 'truncated':len(indices)>8,
+                'instruction':'这些是当前保存的单条字幕原文。合并段落不等于单条字幕；重新核对目标和编号，expected_text 使用本条 text，再提交最小修正。没有自动重试或替换，不能仅凭此回执推断音频正确。'}
+    except Exception:
+        return None
+
+
 def narration_recovery(run, call):
     function = call.get('function') or {}
     if function.get('name') != 'narration_patch' or run.get('scope') != 'full':

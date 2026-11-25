@@ -99,11 +99,12 @@ def caption_candidates(aligned,captions):
             if any(normalize(actual)==normalize(x) for x in row.get('all_script_terms',[])):continue
             spans=[{'index':i,**c} for i,c in enumerate(captions) if c['start']<row['end'] and c['end']>row['start']
                    and any(normalize(term)==normalize(actual) for term,_,_ in latin_terms(c['text']))]
-            location={'take_start':row['start'],'take_end':row['end'],'caption_indices':[c['index'] for c in spans]}
+            location={'take_start':row['start'],'take_end':row['end'],'caption_indices':[c['index'] for c in spans],
+                'caption_rows':[{k:c[k] for k in ('index','start','end','text')} for c in spans]}
             if spans:location.update(start=max(row['start'],min(c['start'] for c in spans)),end=min(row['end'],max(c['end'] for c in spans)))
             result.append({'kind':KINDS[1],**{k:row[k] for k in ('take_id','start','end','text','script_start','script_end','script_text')},**location,
                 'actual_term':actual,'script_term':canonical,'similarity':round(score,3),
-                'note':'已匹配文稿段内的英文型号/术语拼写不同；先核对文稿与真实原音。仅字幕错用 set_take_text/captions_refine，改字不能补回声音。',
+                'note':'已匹配文稿段内的英文型号/术语拼写不同；先核对文稿与真实原音。caption_rows 是各条当前显示字幕，text 是合并语句；captions_refine 的 expected_text 必须用对应 caption_rows.text，不能用整句。改字不能补回声音。',
                 'next_tool':'narration_read(section=take_context,take_id=...)' if row.get('take_id') else 'project_read(section=captions)'})
     return result
 
@@ -139,7 +140,8 @@ def caption_text_candidates(aligned,captions):
         indices=sorted({i for change in changes for i in change['caption_indices']})
         result.append({'kind':KINDS[3],**{k:row[k] for k in ('take_id','text','script_start','script_end','script_text')},
             'start':min(captions[i]['start'] for i in indices),'end':max(captions[i]['end'] for i in indices),
-            'caption_indices':indices,'differences':changes,'similarity':row['similarity'],
+            'caption_indices':indices,'caption_rows':[{'index':i,**{k:captions[i][k] for k in ('start','end','text')}} for i in indices],
+            'differences':changes,'similarity':row['similarity'],
             'note':'已匹配段落的中文短语与文稿不同，可能是同音识别错误，也可能是合理口语改写。仅列文字证据，不声称音频读错或自动替换；核对原音，不能把字幕改对当作去重/补字完成。',
             'next_tool':'project_read(section=captions,offset=caption_indices中的索引)，结合 narration_read(section=take_context,take_id=...)'} )
     return result

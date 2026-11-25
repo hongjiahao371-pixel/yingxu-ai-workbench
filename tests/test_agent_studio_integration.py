@@ -66,7 +66,7 @@ def test_internal_loop_applies_previews_packages_handoff_and_evaluates(project,m
         seen[:] = copy.deepcopy(messages)
         name=actions.pop(0);p=core.get_project(pid);args=dict(project_id=pid,expected_revision=p['revision'])
         if name=='finish':return {'content':'实际预览和交接文件已生成，仍待审阅。'},{}
-        if name=='agent_capabilities':args={'scope':'full'}
+        if name=='agent_capabilities':args={'scope':'full','tool_groups':['style','transfer','review']}
         if name in ('dry_style','style_pack_apply'):args=style_args(p,dry_run=name=='dry_style');name='style_pack_apply'
         if name=='run_job':args.update(kind='timeline_preview',start=0,seconds=2)
         if name=='project_package':args['include_media']=True

@@ -23,20 +23,21 @@ def test_scripted_agent_revises_renders_checks_and_copies_real_file(project,tmp_
     def model(config,messages,tools,vision):
         nonlocal phase
         phase+=1;seen.append(copy.deepcopy(tools))
-        if phase==1:return response('project_edit',{'project_id':p['id'],'expected_revision':0,'scope':'labels','operations':[op(p)]}),{}
-        if phase==2:return response('run_job',{'project_id':p['id'],'kind':'render'}),{}
+        if phase==1:return response('agent_capabilities',{'tool_groups':['picture','transfer']}),{}
+        if phase==2:return response('project_edit',{'project_id':p['id'],'expected_revision':0,'scope':'labels','operations':[op(p)]}),{}
+        if phase==3:return response('run_job',{'project_id':p['id'],'kind':'render'}),{}
         e=core.get_project(p['id'])['exports'][-1]
-        if phase==3:return response('delivery_check',{'project_id':p['id'],'export_id':e['id']}),{}
-        if phase==4:return response('deliver_export',{'project_id':p['id'],'export_id':e['id'],'destination':str(dest)}),{}
+        if phase==4:return response('delivery_check',{'project_id':p['id'],'export_id':e['id']}),{}
+        if phase==5:return response('deliver_export',{'project_id':p['id'],'export_id':e['id'],'destination':str(dest)}),{}
         return {'content':'当前修订已导出和复制；仍需实际画面与声音审阅。'},{}
     monkeypatch.setattr(ar,'request_model',model)
-    r=wait(start(p,delivery_directory=str(dest),request_limit=5)['id']);q=core.get_project(p['id'])
+    r=wait(start(p,delivery_directory=str(dest),request_limit=6)['id']);q=core.get_project(p['id'])
     assert r['status']=='review' and r['workflow']['stage']=='copied' and q['revision']==1
     assert r['delivery_directory']==str(dest.resolve())
     d=r['workflow']['deliveries'][0];assert Path(d['path']).parent==dest and Path(d['path']).is_file()
     assert production.sha(d['path'])==q['exports'][-1]['sha256']
     assert q['music_db']==p['music_db'] and q['narration']==p['narration']
-    tool=next(x['function'] for x in seen[0] if x['function']['name']=='deliver_export')
+    tool=next(x['function'] for x in seen[1] if x['function']['name']=='deliver_export')
     assert tool['parameters']['properties']['destination']['enum']==[str(dest.resolve())]
     assert d['check']['full_visual_review'] is False and d['check']['full_audio_review'] is False
 
