@@ -14,7 +14,7 @@ ACTIONABLE = ('unreviewed', 'needs_recheck', 'needs_fix')
 
 
 def requires_original_audio(check, candidate):
-    return (check in ('verification_issues', 'verification_gaps')
+    return (check in ('verification_issues', 'verification_gaps', 'mix')
             or candidate.get('kind') == 'caption_text_candidate')
 
 

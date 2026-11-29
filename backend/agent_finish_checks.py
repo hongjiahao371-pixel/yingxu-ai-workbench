@@ -72,6 +72,10 @@ def remember(run, name, args, result, project, step=None):
     elif name == 'sound_read' and args.get('section') == 'coverage':
         key, binding = 'music', music_binding(project)
         ids = [digest(r) for r in rows]
+    elif name == 'sound_read' and args.get('section') == 'mix_checks':
+        if not result.get('current'):return
+        key, binding = 'mix', digest([result['binding'], result['created']])
+        ids = [digest(r) for r in rows]
     elif name == 'narration_read' and args.get('section') in ('verification_issues', 'verification_gaps'):
         if not result.get('current'):
             return
@@ -139,6 +143,16 @@ def catalog(p, workflow):
                 ('verification_issues', '口播重录与文字差异', data['issues']),
                 ('verification_gaps', '文稿漏句候选', narration_coverage.candidates(p, data))):
                 group(key, label, binding, rows, 'narration_read', {'section': key})
+    if (p.get('production') or {}).get('origin') == 'workbench' and p.get('audio_mode') != 'mixed':
+        from . import mix_verification as mv
+        current = mv.read({'project_id': p['id'], 'limit': 1})
+        if not current.get('current'):
+            groups.append({'key':'mix','label':'实际口播、配乐与音效分轨检查','ready':False,
+                'next':{'tool':'run_job','arguments':{'project_id':p['id'],'kind':'mix_check'}}})
+        else:
+            data=json.loads(mv.destination(p).read_text('utf8'))
+            group('mix','实际混音电平候选',digest([current['binding'],current['created']]),
+                  data['issues'],'sound_read',{'section':'mix_checks'})
     latest = workflow.get('latest_export')
     if latest:
         scan = export_scan.read({'project_id': p['id'], 'export_id': latest['id'], 'limit': 1})

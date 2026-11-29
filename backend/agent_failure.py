@@ -3,6 +3,16 @@ import json
 from . import core
 
 
+def production_recovery(run,call,error):
+    if 'production_release' not in str(error) or run.get('scope') not in ('full','audio'):return None
+    if (call.get('function') or {}).get('name') not in ('sound_plan','captions_refine','project_edit'):return None
+    p=core.get_project(run['project_id'])
+    if (p.get('production') or {}).get('origin')!='workbench':return None
+    return {'current_revision':p['revision'],'production_still_attached':True,
+        'next_check':{'tool':'production_release','arguments':{'project_id':p['id'],'expected_revision':p['revision'],'dry_run':True}},
+        'instruction':'精剪仍然锁定。之前的dry_run若成功也只是预检查，尚未返回编辑。检查后实际保存production_release(dry_run=false)，再使用返回的新revision修改，最后重新production_prepare。没有自动执行或重试。'}
+
+
 def caption_recovery(run, call):
     """Return current display rows after a rejected edit, never auto-apply a guess."""
     function = call.get('function') or {}

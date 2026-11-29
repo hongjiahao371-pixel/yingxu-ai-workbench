@@ -47,7 +47,7 @@ def save_plan(args):
         if p.get('production'):raise ValueError('精剪声音已锁定；先 production_release，改声音后重新 production_prepare')
         if p['audio_mode']=='mixed':raise ValueError('完整混音不能单独修改音效或配乐，请使用独立口播模式')
         action=args.get('action','replace')
-        if action in ('suspend','restore') and (args.get('cues') or 'music' in args or 'summary' in args):raise ValueError('暂存/恢复只传 action 与 cues=[]，不能同时替换方案')
+        if action in ('suspend','restore') and (args.get('cues') or 'music' in args or 'summary' in args or 'ducking' in args):raise ValueError('暂存/恢复只传 action 与 cues=[]，不能同时替换方案')
         if action=='suspend':
             q=copy.deepcopy(p)
             if p.get('sound_design'):
@@ -56,7 +56,13 @@ def save_plan(args):
             if args.get('dry_run'):return dict(result,dry_run=True)
             if q==p:return dict(result,changed=False)
             core.commit_change(p,q,'暂存声音方案以编辑镜头');return dict(result,revision=q['revision'],changed=True)
-        if action=='fill_gaps':
+        if action=='set_ducking':
+            old=sd.current_design(p)
+            if not old or old.get('origin')!='agent_explicit' or p.get('suspended_sound_design'):raise ValueError('先保存或恢复当前有效声音方案，再调整口播避让')
+            if args.get('cues') or 'music' in args or 'summary' in args:raise ValueError('set_ducking 只传 cues=[] 和 ducking，原音乐音效保留')
+            if args.get('ducking') not in ('legacy','voice_priority'):raise ValueError('ducking 需为 legacy 或 voice_priority')
+            args={**args,'cues':copy.deepcopy(old['cues']),'music':copy.deepcopy(old['music']),'summary':old.get('summary','声音方案')}
+        elif action=='fill_gaps':
             old=sd.current_design(p)
             if p.get('suspended_sound_design') or not old or old.get('origin')!='agent_explicit' or old.get('music',{}).get('mode')!='segments':
                 raise ValueError('仅能补齐当前有效的分段配乐方案；先恢复过期/暂存方案。无配乐或完整混音不能擅自补齐。')
@@ -72,14 +78,14 @@ def save_plan(args):
                     raise ValueError('新增配乐必须完整位于未配乐缺口内，不能覆盖原配乐或试听；请重新 sound_read(section=coverage)')
             args={**args,'cues':copy.deepcopy(old['cues']),
                   'music':{'mode':'segments','segments':copy.deepcopy(old['music']['segments'])+additions},
-                  'summary':args.get('summary',old.get('summary','补齐配乐缺口'))}
+                  'summary':args.get('summary',old.get('summary','补齐配乐缺口')),'ducking':args.get('ducking',old.get('ducking','legacy'))}
         elif action=='restore':
             old=p.get('suspended_sound_design')
             if not old:raise ValueError('没有暂存的声音方案')
             if p.get('sound_design'):raise ValueError('已有新声音方案，不能直接恢复覆盖')
             # Reuse only the explicit authored decisions; validation below checks
             # real clip lengths, scene IDs, cue tails, and listening boundaries.
-            args={**args,'cues':copy.deepcopy(old['cues']),'music':copy.deepcopy(old.get('music',{'mode':'selected'})),'summary':old.get('summary','恢复已保存的声音方案')}
+            args={**args,'cues':copy.deepcopy(old['cues']),'music':copy.deepcopy(old.get('music',{'mode':'selected'})),'summary':old.get('summary','恢复已保存的声音方案'),'ducking':old.get('ducking','legacy')}
         elif action!='replace':raise ValueError('未知声音方案操作')
         if not p['scenes']:raise ValueError('请先完成镜头编排再设计声音')
         cues=sd.validate_cues(args['cues'],p)
@@ -105,6 +111,9 @@ def save_plan(args):
            'listening_signature':sd._h(p.get('listening',[])),
            'reference_signature':sd._ref_sig(sd.current_semantics(p)) if depends_ref else '',
            'created':core.now()}
+        ducking=args.get('ducking','legacy')
+        if ducking not in ('legacy','voice_priority'):raise ValueError('ducking 需为 legacy 或 voice_priority')
+        if ducking!='legacy':d['ducking']=ducking
         d['plan_id']=sd._h(d);q['sound_design']=d;q['auto_sfx']=False
         q.pop('suspended_sound_design',None)
         result={'revision':p['revision'],'can_apply':True,'cues':len(cues),'music_mode':mode,'music_segments':len(rows),
@@ -118,6 +127,9 @@ def save_plan(args):
 
 def read(args):
     p=core.get_project(args['project_id']);section=args.get('section','summary')
+    if section=='mix_checks':
+        from . import mix_verification
+        return mix_verification.read(args)
     base={'project_id':p['id'],'revision':p['revision']}
     coverage=sound_coverage.report(p) if section in ('summary','coverage') else None
     if section=='coverage':

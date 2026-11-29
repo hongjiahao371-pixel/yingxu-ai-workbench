@@ -28,11 +28,14 @@ def extract(args,extract_frame):
     p=core.get_project(args['project_id']);assets={a['id']:a for a in p['assets']}
     captures=[];seen={(args['asset_id'],args['seconds'],tuple(checked_crop(args.get('crop')) or []))}
     for ref in refs:
-        aid=ref['asset_id'];crop=checked_crop(ref.get('crop'));key=(aid,ref['seconds'],tuple(crop or []))
-        if key in seen:raise ValueError('重复的对照帧，请选择不同素材或时刻')
-        seen.add(key);a=assets.get(aid)
+        aid=ref['asset_id'];a=assets.get(aid)
         if not a or a.get('excluded'):raise ValueError('对照素材不属于当前工程或已排除')
-        captures.append({'asset_id':aid,'name':a['name'],'seconds':ref['seconds'],
+        seconds=ref.get('seconds',0 if a.get('kind')=='image' else None)
+        if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<0:raise ValueError('视频或动画对照必须明确 seconds；只有静态图片可省略并使用0秒')
+        crop=checked_crop(ref.get('crop'));key=(aid,seconds,tuple(crop or []))
+        if key in seen:raise ValueError('重复的对照帧，请选择不同素材或时刻')
+        seen.add(key)
+        captures.append({'asset_id':aid,'name':a['name'],'seconds':seconds,
                          'fingerprint':core.fingerprint(a['path']),
                          'configured_log_profile':a.get('log_profile','unknown'),'crop':crop})
     primary={k:v for k,v in args.items() if k not in ('comparison_frames','question')}

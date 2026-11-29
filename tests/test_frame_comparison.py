@@ -81,3 +81,37 @@ def test_external_mcp_returns_typed_images_not_base64_in_metadata(project,monkey
     assert not out['isError'] and len([x for x in out['content'] if x['type']=='image'])==2
     meta=json.loads(out['content'][-1]['text'])
     assert 'frame' not in meta and 'frame' not in meta['comparison_frames'][0]
+
+
+def test_still_reference_defaults_to_zero_but_video_requires_explicit_time(project):
+    a=args(project);del a['comparison_frames'][0]['seconds']
+    value=agent_api.execute('inspect_frame',a,None)
+    assert value['comparison_frames'][0]['seconds']==0
+    project['assets'][1]['kind']='video';core.save_project(project)
+    with pytest.raises(ValueError,match='seconds'):agent_api.execute('inspect_frame',a,None)
+
+
+def test_same_view_reuses_observation_but_changes_and_explicit_refresh_do_not(project,monkeypatch):
+    monkeypatch.setattr(core,'api_key',lambda:'')
+    monkeypatch.setattr(core,'provider_config',lambda:{'base_url':'https://example.invalid/v1','model':'test','vision_model':'test'})
+    seen=[]
+    def model(c,m,tools=None,vision=False):
+        seen.append(m);return {'content':'仅观察结构，型号未确认'},{}
+    monkeypatch.setattr(ar,'request_model',model)
+    r={'id':core.uid(),'project_id':project['id'],'scope':'inspect','status':'running','created':core.now(),
+       'observed_revision':project['revision'],'allow_vision':True,'requests':0,'request_limit':None,'events':[],'usage':[],
+       'provider_signature':ar.signature(core.provider_config())}
+    def execute(a):return ar.execute_step(r,{'function':{'name':'inspect_frame','arguments':core.dump(a)}},start_job,threading.Event())
+    a=args(project);execute(a)
+    reused=execute({**a,'question':'换个说法再次问'})
+    assert reused['observation_reused'] and len(seen)==1 and r['requests']==1
+    assert reused['original_question']==a['question'] and '没有再次' in reused['reuse_scope']
+    execute({**a,'refresh_observation':True});assert len(seen)==2
+    Image.new('RGB',(701,401),'green').save(project['assets'][1]['path'])
+    assert not execute(a).get('observation_reused') and len(seen)==3
+    project['assets'][1]['name']='new';core.save_project(project)
+    assert not execute(a).get('observation_reused') and len(seen)==4
+    assert 'frame_observations' not in ar.public(r)
+    r['allow_vision']=False
+    disabled=execute(a)
+    assert not disabled.get('observation_reused') and '未发送' in disabled['visual_review'] and len(seen)==4

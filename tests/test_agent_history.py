@@ -173,7 +173,62 @@ def test_real_resume_compaction_delivers_correction_after_failed_history(project
             if data['status']!='running' and rid not in ar.ACTIVE:return data
             time.sleep(.01)
         raise AssertionError('task did not finish')
-    r=wait(r['id']);assert r['status']=='error' and r['requests']==1
+    r=wait(r['id']);assert r['status']=='budget' and r['requests']==1
     r=wait(ar.resume(r['id'],{'additional_requests':1,'instruction':'停止旧失败重试，先读取最新版本'},start_job)['id'])
     assert r['status']=='review' and r['requests']==2 and r['checkpoints']
     assert core.get_project(project['id'])['revision']==project['revision']
+
+
+def test_failed_batch_returns_feedback_before_siblings_and_can_repair(project,monkeypatch):
+    received=[]
+    def model(config,messages,tools,vision):
+        received.append(copy.deepcopy(messages))
+        if len(received)==1:
+            return {'tool_calls':[call('agent_history_read',{'limit':12000},i) for i in range(3)]+[
+                call('project_edit',{'expected_revision':0,'scope':'labels','operations':[{'op':'update_scene','scene_id':project['scenes'][0]['id'],'patch':{'labels':[{'primary':'NEVER','x':.5,'y':.1}]}}]},3)]},{}
+        outputs=[json.loads(m['content']) for m in messages if m['role']=='tool']
+        assert len(outputs)==4 and sum(bool(x.get('not_executed')) for x in outputs)==3
+        return {'tool_calls':[call('project_read',{'section':'summary'},4)]},{}
+    monkeypatch.setattr(ar,'request_model',model)
+    from test_agent_runner import wait
+    r=wait(ar.start(project['id'],{'instruction':'检查并纠错','scope':'labels','request_limit':2},start_job)['id'])
+    assert r['status']=='budget' and r['requests']==2 and r['consecutive_errors']==0
+    assert core.get_project(project['id'])==project
+    assert not r['pending'] and len(r['history_steps'])==5
+
+
+def test_production_lock_recovery_does_not_apply_or_expand_scope(project):
+    from backend.agent_failure import production_recovery
+    project['production']={'origin':'workbench'};core.save_project(project)
+    r=run(project);c=call('sound_plan',{'project_id':project['id']})
+    advice=production_recovery(r,c,'先 production_release')
+    assert advice['production_still_attached'] and advice['next_check']['arguments']['dry_run']
+    assert core.get_project(project['id'])==project
+    r['scope']='inspect';assert production_recovery(r,c,'先 production_release') is None
+    r['scope']='full';assert production_recovery(r,c,'未找到音乐') is None
+
+
+def test_three_separate_failed_batches_stop_after_model_feedback(project,monkeypatch):
+    seen=[]
+    def model(config,messages,tools,vision):
+        seen.append(copy.deepcopy(messages))
+        return {'tool_calls':[call('agent_history_read',{'limit':12000},len(seen)*10+i) for i in range(3)]},{}
+    monkeypatch.setattr(ar,'request_model',model)
+    from test_agent_runner import wait
+    r=wait(ar.start(project['id'],{'instruction':'检查并纠错','scope':'inspect','request_limit':None},start_job)['id'])
+    assert r['status']=='error' and r['requests']==3 and r['consecutive_errors']==3
+    assert [len([m for m in x if m['role']=='tool']) for x in seen]==[0,3,6]
+    assert not r['pending'] and len(r['history_steps'])==9
+
+
+@pytest.mark.parametrize('explicit',[True,False])
+def test_dry_run_advice_is_not_a_saved_mutation(project,explicit):
+    project['captions']=[{'start':0,'end':1,'text':'原字幕'}];core.save_project(project)
+    r=run(project)
+    a={'project_id':project['id'],'expected_revision':0,'reflow':False,'dry_run':True,
+       'replacements':[{'index':0,'expected_text':project['captions'][0]['text'],'text':'测试字幕'}]}
+    if not explicit:a.pop('dry_run')
+    result=ar.execute_step(r,call('captions_refine',a),start_job,threading.Event())
+    assert result['execution_state']=='checked_only_not_saved'
+    assert result['next_apply']['arguments']=={**a,'dry_run':False}
+    assert core.get_project(project['id'])==project

@@ -183,6 +183,9 @@ def start_job(pid,body):
             if not p.get('production'):production_build.prepare(pid,task,revision)
             return render_project(pid,task,start,seconds)
         return submit(pid,'准备并预览实际混音',preview_work)
+    if kind=='mix_check':
+        from . import mix_verification
+        return submit(pid,'检查实际混音分轨',lambda t:mix_verification.verify(pid,t))
     if kind=='export_scan':
         from . import export_scan,delivery
         delivery.entry(get_project(pid),body.get('export_id'))

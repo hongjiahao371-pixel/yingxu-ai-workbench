@@ -101,7 +101,22 @@ def coverage(script,captions):
             for gram in {needle[j:j+3] for j in range(len(needle)-2)}:scores.update(index.get(gram,()))
             for n,_ in scores.most_common(24):
                 c=chunks[n];ratio=SequenceMatcher(None,needle,c['normalized'],autojunk=False).ratio()
-                if ratio>=.35:suggestions.append({k:c[k] for k in ('text','start','end')}|{'text_similarity':round(ratio,3)})
+                fragment=None;haystack=c['normalized']
+                # ASR cues often include the preceding/following sentence. Score
+                # a bounded contiguous fragment, never remove internal words or
+                # promote fuzzy matches to exact/verified speech.
+                if len(needle)>=8 and len(haystack)>len(needle)*1.2:
+                    matcher=SequenceMatcher(None,needle,haystack,autojunk=False)
+                    starts={max(0,b.b-b.a+d) for b in matcher.get_matching_blocks() if b.size>=3 for d in (-1,0,1)}
+                    spread=max(1,min(4,len(needle)//5))
+                    for start in sorted(starts):
+                        for length in range(len(needle)-spread,len(needle)+spread+1):
+                            value=haystack[start:start+length]
+                            if len(value)<len(needle)*.8:continue
+                            local=SequenceMatcher(None,needle,value,autojunk=False).ratio()
+                            if local>=.75 and local>ratio:ratio,fragment=local,value
+                if ratio>=.35:suggestions.append({k:c[k] for k in ('text','start','end')}|{'text_similarity':round(ratio,3),
+                    **({'matched_fragment':fragment,'timing_scope':'包含匹配文字的完整识别段；不是精确字音剪点'} if fragment else {})})
             suggestions=sorted(suggestions,key=lambda c:c['text_similarity'],reverse=True)[:3]
         rows.append({'kind':'script_line','line_number':ordinal+1,'text':line,
             'status':'exact_text_match' if matches else 'text_not_matched','matches':matches,'more_matches':found>=0,

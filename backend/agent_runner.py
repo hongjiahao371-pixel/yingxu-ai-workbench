@@ -17,6 +17,8 @@ READ.add('diagnostic_read')
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
+LOCAL_JOBS.add('mix_check')
+AUDIO_JOBS.add('mix_check')
 TERMINAL={'review','budget','stopped','error','interrupted'}
 
 def folder():
@@ -36,7 +38,7 @@ def clean(text):
     return str(text).replace(key,'[已隐藏]') if key else str(text)
 def log(r,kind,text,**extra):
     r['events'].append({'time':core.now(),'kind':kind,'text':clean(text)[:3000],**extra});save(r)
-def public(r):return {k:v for k,v in r.items() if k not in ('messages','pending','inflight','provider_signature','requirements','requirements_read','history_steps','diagnostic_reads','diagnostic_archives')}
+def public(r):return {k:v for k,v in r.items() if k not in ('messages','pending','inflight','provider_signature','requirements','requirements_read','history_steps','diagnostic_reads','diagnostic_archives','frame_observations')}
 def listing(pid):
     rows=[]
     for p in folder().glob('*.json'):
@@ -278,8 +280,13 @@ def check_full_export(r, entry, job_runner, stop):
     scan=wait_local_job(r,'run_job',{**args,'kind':'export_scan'},job_runner,stop)
     if scan['status']!='done':
         return {'status':scan['status'],'message':scan.get('message','成片画面扫描未完成')}
+    p=core.get_project(r['project_id']);mix=None
+    if (p.get('production') or {}).get('origin')=='workbench' and p.get('audio_mode')!='mixed':
+        mix=wait_local_job(r,'run_job',{'project_id':p['id'],'kind':'mix_check'},job_runner,stop)
+        if mix['status']!='done':return {'status':mix['status'],'scan':scan['result'],'message':mix.get('message','实际混音检查未完成')}
     check=agent_api.execute('delivery_check',args,job_runner)
     return {'status':'scanned','scan':scan['result'],'file_verified':check['file_verified'],
+            'mix':mix['result'] if mix else None,
             'blockers':check['blockers'],'next':'用 export_scan_read 定位候选，用 inspect_frame 查看实际画面。'}
 
 
@@ -290,6 +297,12 @@ def execute_step(r,call,job_runner,stop):
     if r.get('toolbox_mode')==agent_toolbox.MODE:
         r['toolbox_used']=list(dict.fromkeys(r.get('toolbox_used',[])+[name]))
     if core.get_project(r['project_id'])['revision']!=r['observed_revision']:raise ValueError('工程已被其他操作修改，请停止后核对版本再继续。')
+    observation_key=None
+    if name=='inspect_frame' and r.get('allow_vision'):
+        from . import agent_observations as observations
+        observation_key=observations.identity(core.get_project(r['project_id']),args)
+        cached=observations.lookup(r,observation_key,args)
+        if cached:return cached
     if name=='agent_history_read':return agent_history.read(dict(args,run_id=r['id']),active=r)
     if name in ('run_job','project_package','editor_handoff'):
         current=wait_local_job(r,name,args,job_runner,stop)
@@ -342,7 +355,9 @@ def execute_step(r,call,job_runner,stop):
             record_observation(r['project_id'],value['seconds'],reply['content'],config.get('vision_model') or config.get('model'),r['id'],value['reference_fingerprint'])
         if value.get('evidence_id') and reply.get('content'):r.setdefault('visually_observed_evidence',[]).append(value['evidence_id'])
         from .frame_comparison import public_value
-        return {**public_value(value),'image_url':url,'visual_review':reply.get('content',''),'scope':'有限抽帧对照，需复核' if value.get('comparison_frames') else '单帧模型观察，需复核'}
+        result={**public_value(value),'image_url':url,'visual_review':reply.get('content',''),'scope':'有限抽帧对照，需复核' if value.get('comparison_frames') else '单帧模型观察，需复核'}
+        if observation_key:observations.remember(r,observation_key,args,result)
+        return result
     if name in ('narration_audition','sound_audition','sound_library_audition'):
         import base64
         audio=value.pop('audio');audio_id=core.uid();ext='wav' if audio['mimeType']=='audio/wav' else 'mp3'
@@ -354,6 +369,9 @@ def execute_step(r,call,job_runner,stop):
         from . import agent_finish_checks
         r['finish_checks']=agent_finish_checks.report(r,core.get_project(r['project_id']),value)
         value={**value,'diagnostic_read_coverage':r['finish_checks']}
+    if isinstance(value,dict) and (value.get('dry_run') or args.get('dry_run')) and value.get('can_apply') is True:
+        value={**value,'execution_state':'checked_only_not_saved','next_apply':{'tool':name,'arguments':{**args,'dry_run':False}},
+               'apply_note':'这里只完成可执行性检查，工程尚未修改；若本次方案符合当前任务，请用下一步参数实际保存。保存后使用新revision。'}
     return compact_result(name,value)
 
 def worker(rid,job_runner,stop):
@@ -369,8 +387,8 @@ def worker(rid,job_runner,stop):
                     log(r,'tool_done',name+' 已返回结果',revision=r['observed_revision'])
                 except Exception as e:
                     result={'error':clean(e)[:1800]};r['consecutive_errors']+=1
-                    from .agent_failure import narration_recovery,caption_recovery
-                    recovery=caption_recovery(r,call) or narration_recovery(r,call)
+                    from .agent_failure import narration_recovery,caption_recovery,production_recovery
+                    recovery=production_recovery(r,call,result['error']) or caption_recovery(r,call) or narration_recovery(r,call)
                     if recovery:result['recovery']=recovery
                     log(r,'tool_error',name+'：'+result['error'])
                 if isinstance(result,dict) and not result.get('error'):
@@ -384,8 +402,20 @@ def worker(rid,job_runner,stop):
                     if isinstance(result,dict) and not result.get('error'):
                         agent_finish_checks.remember(r,name,json.loads(call['function'].get('arguments','{}')),result,core.get_project(r['project_id']),step)
                 r['messages'].append({'role':'tool','tool_call_id':call['id'],'content':payload})
-                r['pending'].pop(0);r['inflight']=None;save(r)
-                if r['consecutive_errors']>=3:r.update(status='error',message='连续三步未执行成功，已停止请求；请查看记录后调整目标。');break
+                r['pending'].pop(0);r['inflight']=None
+                if isinstance(result,dict) and result.get('error'):
+                    # Calls in a single model reply may depend on earlier results.
+                    # Give the model feedback before executing siblings or counting
+                    # another failure; cancellation never means execution/replay.
+                    for sibling in r['pending']:
+                        cancelled={'error':'同批前序工具失败，本调用未执行；先按前序错误调整参数，再重新提出需要的操作。',
+                                   'not_executed':True,'failed_tool_call_id':call['id']}
+                        number=agent_history.record_step(r,sibling,cancelled)
+                        r['messages'].append({'role':'tool','tool_call_id':sibling['id'],
+                            'content':agent_history.result_message(r,number,cancelled)})
+                    r['pending']=[]
+                save(r)
+                if r['consecutive_errors']>=3:r.update(status='error',message='连续三轮工具请求未执行成功，已保留具体错误并停止请求；请查看记录后调整目标。');break
                 continue
             if budget_exhausted(r):r.update(status='budget',message='本轮模型请求次数已用完；已完成修改保留，可追加次数继续。');break
             if agent_history.repair_tool_history(r):log(r,'history_repair','已从执行日志恢复历史调用与结果的对应关系；未重放任何操作。')

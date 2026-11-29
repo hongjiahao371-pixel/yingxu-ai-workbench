@@ -131,6 +131,9 @@ def audio_mix(p,task,folder):
         step=960;blocks=math.ceil(count/step);v=np.pad(np.mean(voice**2,axis=1),(0,blocks*step-count));rms=np.sqrt(v.reshape(blocks,step).mean(axis=1))
         duck=np.where(rms>.015,.35,1.0);duck=np.convolve(np.pad(duck,(8,8),mode='edge'),np.ones(17)/17,mode='valid');env=np.repeat(duck,step)[:count,None]
         music*=10**(p['music_db']/20)*env
+        if (design or {}).get('ducking')=='voice_priority':
+            from .voice_ducking import envelope
+            music*=envelope(voice,music)
         for a,b in windows:music[a:b]=0
         music_stem=music;mix+=music
     if p.get('auto_sfx',True) and not design:

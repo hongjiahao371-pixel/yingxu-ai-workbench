@@ -1,6 +1,29 @@
 """Explicit caption groups on current compiled-ASR words; audio never changes."""
-import copy
+import copy,re
 from . import core,narration_repair as repair,caption_refine,caption_layout,production
+
+def check_boundaries(words,groups):
+    """Reject an unambiguous Han phrase assigned to the adjacent display cue.
+
+    This is deliberately an exact, local check, not an ASR correctness check.
+    Proper-name corrections, punctuation and one-character ambiguity stay free.
+    """
+    def clean(text):return re.sub(r'[^\w\u3400-\u9fff]','',text).casefold()
+    def joined(a,b):return clean(''.join(w['text'] for w in words[a:b]))
+    def han(text):return 2<=len(text)<=8 and re.fullmatch(r'[\u3400-\u9fff]+',text)
+    for left,right in zip(groups,groups[1:]):
+        boundary=left['word_end'];a=left['word_start'];b=right['word_end']
+        ltext=clean(left['text']);rtext=clean(right['text'])
+        for index in range(max(a+1,boundary-4),boundary):
+            phrase=joined(index,boundary);anchor=joined(a,index)[-4:]
+            if (han(phrase) and len(anchor)>=2 and ltext.endswith(anchor)
+                    and rtext.startswith(phrase) and not joined(boundary,b).startswith(phrase)):
+                raise ValueError(f'字幕断句与字音错位：“{phrase}”写在后一条，却被分给前一条时间；请核对第{index}个字音，将相邻word_end/word_start从{boundary}改为{index}后重试。原音未改。')
+        for index in range(boundary+1,min(b,boundary+5)):
+            phrase=joined(boundary,index);anchor=joined(index,b)[:4]
+            if (han(phrase) and len(anchor)>=2 and ltext.endswith(phrase)
+                    and rtext.startswith(anchor) and not joined(a,boundary).endswith(phrase)):
+                raise ValueError(f'字幕断句与字音错位：“{phrase}”写在前一条，却被分给后一条时间；请核对第{index}个字音，将相邻word_end/word_start从{boundary}改为{index}后重试。原音未改。')
 
 def prepare(p,args):
     r=repair.report(p);take,words,eid=repair.context(p,r,args['take_id'])
@@ -19,6 +42,7 @@ def prepare(p,args):
         if end-start<.1:raise ValueError('字音分组过短，不能生成闪现字幕')
         rebuilt.append({'start':start,'end':end,'text':text});cursor=b
     if cursor!=len(words):raise ValueError('分组未覆盖整段剪后字音，不静默删除剩余字幕')
+    check_boundaries(words,args['groups'])
     if any(b['start']<a['end'] for a,b in zip(rebuilt,rebuilt[1:])):raise ValueError('字幕分组时间重叠，请合并相交字音')
     q=copy.deepcopy(p);caps=[c for i,c in enumerate(q['captions']) if i not in selected]+rebuilt
     caps.sort(key=lambda c:c['start'])
