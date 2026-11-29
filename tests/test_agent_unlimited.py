@@ -5,6 +5,21 @@ from backend import agent_runner as ar,core
 from backend.server import start_job
 from test_agent_runner import project,start,wait,response,op
 
+
+@pytest.mark.parametrize('scope',['inspect','labels','color','audio','full'])
+def test_start_and_resume_only_request_progress_writes_when_scope_allows(project,monkeypatch,scope):
+    from backend.agent_progress import INSTRUCTION
+    captured=[]
+    def model(config,messages,tools,vision):
+        captured.append([m.get('content','') for m in messages if isinstance(m.get('content'),str)])
+        return {'content':'本轮检查结束，未修改内容。'},{}
+    monkeypatch.setattr(ar,'request_model',model)
+    r=wait(start(project,scope=scope)['id'])
+    assert any(INSTRUCTION in s for s in captured[-1])==(scope=='full')
+    r=wait(ar.resume(r['id'],{'instruction':'继续只核对现有依据'},start_job)['id'])
+    assert r['status']=='review'
+    assert any(INSTRUCTION in s for s in captured[-1])==(scope=='full')
+
 def test_continuous_run_crosses_24_with_counted_vision(project,monkeypatch):
     p=project;calls=[]
     def model(config,messages,tools,vision):

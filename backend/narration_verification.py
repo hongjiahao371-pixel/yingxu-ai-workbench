@@ -121,6 +121,9 @@ def read(args):
     if section=='verification_takes':
         from . import narration_repair
         return narration_repair.read(p,result,args)
+    if section=='verification_signal':
+        from . import narration_signal
+        return narration_signal.read(p,result,args)
     if section=='verification_gaps':
         from . import narration_coverage
         return narration_coverage.read(p,result,args)

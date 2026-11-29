@@ -12,7 +12,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 73 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 75 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -48,6 +48,8 @@ ZCode 的原生配置是 `mcp.servers`，通用示例的顶层 `mcpServers` 不�
 0.19.5 增加同段核对包 `narration_read(section=verification_takes)` 与 `captions_rebuild_take`。先对照同一选段的实际识别、字幕和文稿，再处理错字或按真实字音时间重建字幕。短词重录也会列为候选；只有核对原音后才修剪，不以字幕变正确冒充原音已修复。详见[同段核对与字幕时间](spoken-repair-v0.19.5.md)。
 
 ## 新任务与接续
+
+0.19.17 增加 `narration_read(section=verification_signal,take_id=...)`，无需新增 MCP 工具。它测量当前精剪音轨的实际采样，最多 30 秒，返回转写空档的电平和原音位置。按同段核对包的 `signal_query` 调用；长段按 `next_window` 接续。不要把低电平当作无语音、把高电平当作具体字词，或把测量当作听审。详见[波形核对与限制](waveform-review-v0.19.17.md)。
 
 新片先整理口播，再编排镜头和精剪层。选段后核对文稿覆盖、重录及首尾字音；参考片抽帧和声音分析记录要说明真实覆盖范围。
 

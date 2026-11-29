@@ -146,4 +146,5 @@ def read(p,r,args):
         'display_script_candidate':display_match,'source_candidates':selected,'available_source_reviews':available,
         'source_review_excerpts':source_excerpts(p,t,available),
         'source_review_windows':windows,'scope':SCOPE,'interpretation_limits':LIMITS,
+        'signal_query':{'section':'verification_signal','take_id':tid,'start':t['start']}|({'seconds':min(30,t['end']-t['start'])} if t['end']-t['start']>=.2 else {}),
         'next':'疑似原音问题先narration_source_verify取证。仅字幕错字用captions_refine；仅字幕时间错位可captions_rebuild_take，显式提交覆盖全部words的半开索引分组及文字。不能以字幕重建代替剪掉原音重录。'}
