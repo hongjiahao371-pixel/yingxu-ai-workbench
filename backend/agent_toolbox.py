@@ -5,7 +5,7 @@ MODE = 'progressive-v1'
 CORE = set('agent_capabilities project_handoff project_read agent_history_read workflow_read quality_check progress_read progress_record diagnostic_read diagnostic_update content_audit captions_refine run_job render_engine_status inspect_frame delivery_check export_scan_read'.split())
 GROUPS = {
     'narration': ('口播选段、重录修复、字幕时间', 'narration_read narration_plan narration_patch narration_audition captions_rebuild_take finishing_reorder finishing_reconform'),
-    'picture': ('镜头编排、替换和时长', 'timeline_read project_edit storyboard_read storyboard_assign storyboard_apply storyboard_retime shot_replace_range finishing_retime'),
+    'picture': ('原片操作定位、镜头编排、替换和时长', 'source_read source_inspect source_record timeline_read project_edit storyboard_read storyboard_assign storyboard_apply storyboard_retime shot_replace_range finishing_retime'),
     'sound': ('BGM、音效、试听与音源库', 'sound_read sound_plan sound_audition listening_align sound_library_search sound_library_audition sound_library_use'),
     'finishing': ('精剪准备、释放、标识和调色', 'production_read production_preflight production_release production_edit'),
     'graphics': ('图形和标识组件', 'visual_read visual_edit visual_check graphic_catalog graphic_preview graphic_create'),

@@ -56,6 +56,12 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('source_inspect','在原视频的指定区间按时间抽取2–8帧，寻找具体页面/操作；每批最多120秒，可crop放大手机界面。target必须明确唯一的可见目标状态，question仅补充区分说明。返回实际图片与原片时刻。内置Agent允许视觉时每四帧解读一次、八帧至多两次请求；外部Agent须看图后source_record。未看到不代表整段不存在，候选时刻须加密核对入出点，不能直接当剪点。',
+      {**PID,'asset_id':S,'start':{'type':'number','minimum':0},'end':{'type':'number','exclusiveMinimum':0},'samples':{'type':'integer','minimum':2,'maximum':8},'crop':CROP,'target':{'type':'string','minLength':3,'maxLength':200},'question':{'type':'string','maxLength':400}},['project_id','asset_id','target'],True),
+ tool('source_record','为原素材检查包记录每帧实际可见页面/控件与问题匹配情况；必须按编号完整覆盖，不推断帧间操作。素材变化使记录失效；不批准剪点或产品身份。',
+      {**PID,'packet_id':S,'items':{'type':'array','minItems':2,'maxItems':8,'items':obj({'frame_index':{'type':'integer','minimum':0,'maximum':7},'status':{'enum':['present','absent','uncertain']},'observed':{'type':'string','minLength':5,'maxLength':1000},'visible_text':{'type':'string','maxLength':1000}},['frame_index','status','observed','visible_text'])}},['project_id','packet_id','items']),
+ tool('source_read','检索原素材有效帧观察与抽查区间，query匹配实际观察文字而非文件名/问题。返回精确源时间和缩小区间的检查入口。无结果或absent只表示采样未见，不能宣称整段没拍；修改时间线不使原素材观察失效。',
+      {**PID,'asset_id':S,'target':{'type':'string','maxLength':200},'query':{'type':'string','maxLength':200},'status':{'enum':['present','absent','uncertain']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':50}},['project_id'],True),
  tool('diagnostic_read','读取当前问题处理队列：包含文稿/字幕/镜头候选、剪后口播差异与漏句、配乐缺口、实际成片扫描。status=actionable 优先未判断/需重查/待返修；deferred 为仍未解决的待复核。候选绑定实际检查依据，保存需 snapshot 和 review_revision。先逐项核对再 diagnostic_update，不能只读完就结束。section=history 查看旧候选；no_longer_detected 不等于修好或验收通过。',
       {**PID,'section':{'enum':['issues','history']},'status':{'enum':['all','actionable','unreviewed','needs_recheck','needs_fix','deferred','not_an_error','no_longer_detected','awaiting_check']},'check':{'enum':['content','music','verification_issues','verification_gaps','export_scan','mix']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':30}},['project_id'],True),
  tool('diagnostic_update','保存 1–10 条当前候选的具体判断与依据，不修改时间线。needs_fix=已确认需返修，继续使用编辑工具修复并重查；deferred=不能确认/超出本轮范围，保留未解决原因；not_an_error=有依据的有意安排或非错误。不能手写 fixed，需实际修改后重新检查。口播差异/漏句不能只凭文字标记无误。画面候选标记无误须提供当前实际导出的 evidence_ids，扫描候选按 required_frame_seconds 提取多帧；提取仍不证明理解，结论由调用者负责。',
@@ -360,6 +366,9 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name in ('source_read','source_inspect','source_record'):
+        from . import source_review
+        return {'source_read':source_review.read,'source_inspect':source_review.inspect,'source_record':source_review.record}[name](args)
     if name in ('sequence_read','sequence_inspect','sequence_record'):
         from . import sequence_review
         return {'sequence_read':sequence_review.read,'sequence_inspect':sequence_review.inspect,'sequence_record':sequence_review.record}[name](args)

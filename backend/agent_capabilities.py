@@ -15,6 +15,7 @@ def read(args):
         'internal_scopes':{s:[t['function']['name'] for t in agent_runner.tool_defs(s)] for s in scopes},
         'conditional_tools':{'deliver_export':'需要用户在本次任务指定交付目录；此处不预先授予目录权限'},
         'workflows':{
+            'source_search':['加载picture工具组，source_read查询已观察的实际页面/控件','source_inspect(asset_id,start,end,target,question,crop)分段查看原片，手机小字先裁切放大','内置Agent允许视觉时自动记录；外部Agent查看真实图片后source_record，每帧编号各一条','source_read(status=present)获取候选源时间；按refine入口加密检查附近，确认连续时长和边界','仅在核对产品身份和可用区间后shot_replace_range，保留原声音时钟','无候选不等于没有拍；未检查区间继续查，确实无法确认就保留缺镜记录，不能用描述或字幕冒充演示'],
             'sequence_review':['当前版本完整 render','sequence_read(section=unreviewed) 取得未审镜头','sequence_inspect(scene_ids=[1–4个实际编号]) 查看每镜头前中后三帧及前一镜头末帧、局部ASR与上下文','内置Agent允许视觉时自动记录；外部Agent看图后sequence_record，不把提取记录冒充理解','sequence_read(section=reviews) 核对不匹配/不确定，保留声音时钟修订画面，再完整导出重审','覆盖完成不等于质量通过，缺实际演示、未知产品及听审仍需如实报告'],
             'diagnostics':['diagnostic_read(status=actionable) 读取当前候选与依据','diagnostic_update 逐项登记 needs_fix / deferred / not_an_error 及具体理由','确认问题使用实际编辑工具返修，再重跑原音/内容/成片检查；不允许手写 fixed','新导出或依据变化重新判断；待复核仍是未解决，不冒充验收通过'],
             'repair_finished':['记录当前实际精剪版本号','narration_source_verify 获取原音字音与低电平区间','production_release；narration_patch修订并narration_compile','finishing_reconform显式修订组选段、先dry_run再保存','narration_verify与整篇文稿核对，修订组字幕重新确认','逐镜头核对新增句子的产品语义、production_prepare、完整导出复查'],

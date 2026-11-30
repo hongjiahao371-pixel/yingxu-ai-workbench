@@ -15,6 +15,7 @@ READ.add('content_audit')
 READ.add('editor_formats')
 READ.add('diagnostic_read')
 READ.update({'sequence_read','sequence_inspect','sequence_record'})
+READ.update({'source_read','source_inspect','source_record'})
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
@@ -336,6 +337,38 @@ def execute_step(r,call,job_runner,stop):
         value={**value,**agent_toolbox.activate(r,args)}
         value['tool_groups']=agent_toolbox.catalog({t['function']['name'] for t in tool_defs(r['scope'],r.get('delivery_directory',''))})
     r['observed_revision']=core.get_project(r['project_id'])['revision']
+    if name=='source_inspect':
+        from . import source_review
+        import base64
+        public={k:v for k,v in value.items() if k!='source_frames'};public['image_urls']=[]
+        for board in value['source_frames']:
+            ident=core.uid();(folder()/(r['id']+'_'+ident+'.jpg')).write_bytes(base64.b64decode(board['frame']['data']))
+            url=f'/api/agent/runs/{r["id"]}/images/{ident}'
+            public['image_urls'].append({'indexes':board['indexes'],'url':url});log(r,'frame','已展开原素材时间与实际页面',url=url)
+        def invalid(exc):
+            return {**public,'review_status':'invalid','reason':clean(exc)[:600],
+                'note':'本批没有保存观察；原始回复留在日志。按原帧编号重新核对，不自动重试或按位置补齐。'}
+        items=[]
+        # One board per request: the real provider can silently answer only
+        # its first image. Original indexes survive batching; never remap.
+        for board in value['source_frames']:
+            if not r.get('allow_vision') or budget_exhausted(r) or stop.is_set():
+                return {**public,'review_status':'partial' if items else 'extracted_only',
+                    'unrecorded_observations':items,'unreviewed_indexes':[f['index'] for f in value['frames'] if f['index'] not in {i['frame_index'] for i in items}],
+                    'note':'未完成全部帧解读，本包未记入可检索观察；可按所列原片时刻缩小区间继续检查。'}
+            part={**value,'frames':[f for f in value['frames'] if f['index'] in board['indexes']], 'source_frames':[board]}
+            # Provider/auth/budget failures must remain execution failures, not
+            # masquerade as a malformed observation that the model can retry.
+            reply=model_step(r,source_review.messages(part),vision=True)
+            log(r,'source_review_raw',reply.get('content',''))
+            try:
+                items.extend(source_review.validate_items(value,source_review.parse(reply.get('content','')),board['indexes']))
+            except (ValueError,KeyError,TypeError) as exc:return invalid(exc)
+        try:
+            record=source_review.record({'project_id':r['project_id'],'packet_id':value['packet_id'],
+                'items':items,'observer':'internal_model:'+str(r['id'])})
+            return {**public,'review_status':'recorded','review':record}
+        except (ValueError,KeyError,TypeError) as exc:return invalid(exc)
     if name=='sequence_inspect':
         from . import sequence_review
         import base64
@@ -579,6 +612,7 @@ def start(pid,body,job_runner):
     prompt+=' 完整导出目标还会核对检查结果是否送入模型：workflow_read 的 diagnostic_read_coverage 给当前缺页与精确下一工具。按 next_offset 读完文稿/字幕/镜头候选、实际口播差异及漏句、配乐覆盖和导出扫描。读取检查结果不等于问题解决；确认错误要修复后重查，不能为消掉候选盲改正确内容，无法确认项明确保留。导出后仍有缺页时继续工具工作，不只汇报结束。'
     prompt+=' 检查候选还必须逐项处理：diagnostic_read(status=actionable,limit=5) 读取问题队列，diagnostic_update 写具体判断与依据。确认问题用 needs_fix，随后实际返修并重跑有关检查；禁止手写 fixed 或靠改状态假装修好。不能确认、需听审或超出授权范围的用 deferred 并解释原因，保留待复核，不盲改。not_an_error 需要确切依据，不能用于口播差异/漏句；画面扫描候选需按 required_frame_seconds 逐帧抽取并实际解读，单帧不能排除闪帧或跳变。每批最多10项，保存后刷新 review_revision；改动、重识别或新导出后旧判断可能失效。历史 no_longer_detected 不是质量验收。结束时列出所有待复核数量及具体原因，不用通用完成声明掩盖它们。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
+    prompt+=' 原片中的具体操作不能靠素材描述或几张全景猜位置。加载picture组，用source_inspect按原时间分段抽帧，手机界面可crop放大；source_read检索实际观察。present仅为该帧候选，按refine缩小区间核对可用连续时长后再替换。absent/无结果不能证明整段没拍；未查区间继续检查，设备首页或预设页不能充当自定义EQ演示。身份未知需inspect_frame对照，不从文件名或问题推断。'
     prompt+=agent_toolbox.INSTRUCTION
     prompt+=' 字幕候选的 text 可能合并了多条字幕；修改时必须使用 caption_rows 内对应编号的原文作为 expected_text。失败回执中的当前字幕也仅供重新核对，不能直接重放旧修改。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
