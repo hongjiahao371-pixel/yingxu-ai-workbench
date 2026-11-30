@@ -57,7 +57,7 @@ def units(p):
 def observation_path(pid): return core.project_dir(pid)/'asset_observations.json'
 
 
-def record_observation(pid, asset_id, seconds, text, model, run_id, expected_fingerprint=None,related_sources=None):
+def record_observation(pid, asset_id, seconds, text, model, run_id, expected_fingerprint=None,related_sources=None,structured=None,crop=None):
     """Called only after a real vision response. Observation is not user approval."""
     with core.LOCK:
         p=core.get_project(pid); asset=next((a for a in p['assets'] if a['id']==asset_id),None)
@@ -69,7 +69,8 @@ def record_observation(pid, asset_id, seconds, text, model, run_id, expected_fin
         dest=observation_path(pid)
         rows=json.loads(dest.read_text('utf8')) if dest.is_file() else []
         rows.append({'asset_id':asset_id,'fingerprint':fp,
-            'seconds':seconds,'text':str(text)[:3000],'model':model,'run_id':run_id,'created':core.now(),'related_sources':copy.deepcopy(related_sources or [])})
+            'seconds':seconds,'text':str(text)[:3000],'model':model,'run_id':run_id,'created':core.now(),'related_sources':copy.deepcopy(related_sources or []),
+            'structured':copy.deepcopy(structured),'crop':crop,'identity_verified':False})
         core.write_json(dest,rows[-2000:])
 
 
@@ -80,10 +81,22 @@ def observations(p):
     return [x for x in rows if related_current(p,x.get('related_sources',[]))]
 
 
+def latest_views(rows):
+    """Search the latest observation of each actual view; keep raw history intact."""
+    seen=set();result=[]
+    for row in reversed(rows):
+        key=digest({k:row.get(k) for k in ('asset_id','fingerprint','seconds','crop')})
+        if key in seen:continue
+        seen.add(key);result.append(row)
+    return list(reversed(result))
+
+
 def asset_info(p, a, observed):
     try: fp=core.fingerprint(a['path'])
     except OSError: fp=None
-    samples=[x for x in observed if x['asset_id']==a['id'] and x['fingerprint']==fp][-8:]
+    samples=latest_views([x for x in observed if x['asset_id']==a['id'] and x['fingerprint']==fp])[-8:]
+    samples=[x if x.get('structured') else {**x,'text':'旧版未结构化观察，仅留记录；品牌、数量与型号未经核对，需重新抽帧。',
+        'identity_verified':False,'status':'legacy_unstructured'} for x in samples]
     fresh=bool(fp and (not a.get('fingerprint') or a['fingerprint']==fp))
     return {'id':a['id'],'name':a['name'],'kind':a['kind'],'duration':a.get('duration',0),
         'available':bool(fp),'fresh':fresh,'fingerprint':fp,'excluded':bool(a.get('excluded')),
@@ -109,7 +122,9 @@ def candidates(p, unit, limit=8):
             if fitting and not a.get('motion_start_manual'): source_in=fitting[0]['start']
             else: source_in=min(preferred,max(0,a['duration']-seconds))
         text=unit['text']+' '+(unit.get('listening') or {}).get('product','')
-        description=a.get('description','')+' '.join(x['text'] for x in info['observations'])
+        # A hallucinated brand must not silently become authoritative retrieval
+        # metadata. Observations remain available for explicit visual review.
+        description=a.get('description','')
         score=token_score(dict(a,description=description),text)
         # Model names need exact tokens: MR4 should not get MR4BT's product bonus.
         wanted=set(re.findall(r'(?<![A-Za-z0-9])[A-Za-z]+[A-Za-z0-9-]*',text.lower()))

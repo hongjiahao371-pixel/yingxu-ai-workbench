@@ -162,7 +162,7 @@ def test_visual_request_shares_budget_and_records_observation(project,monkeypatc
     p=project;calls=[]
     def model(config,messages,tools,vision):
         calls.append(vision)
-        if vision:return {'content':'画面为灰色背景，没有可读文字。'},{'total_tokens':12}
+        if vision:return {'content':core.dump({'views':[{'asset_id':'a','objects':[], 'composition':'灰色背景，没有可读文字','uncertainties':[]}],'comparison':''})},{'total_tokens':12}
         return response('inspect_frame',{'project_id':p['id'],'asset_id':'a','seconds':0}),{}
     monkeypatch.setattr(ar,'request_model',model)
     r=wait(start(p,allow_vision=True,request_limit=2)['id'])

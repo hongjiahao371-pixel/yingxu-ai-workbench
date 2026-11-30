@@ -83,6 +83,9 @@ def word_clock(p,caption,default,cache):
 
 def build(p,args):
     q=copy.deepcopy(p);caps=q['captions'];seen=set();corrections=[]
+    from . import caption_regression
+    evidence,evidence_scope=caption_regression.words(p) if args.get('replacements') else ([], '没有文字替换')
+    conflicts=[]
     for item in args.get('replacements',[]):
         i=item['index']
         if i in seen or i>=len(caps):raise ValueError('字幕编号重复或不存在')
@@ -90,7 +93,11 @@ def build(p,args):
         if caps[i]['text']!=item['expected_text']:raise ValueError('字幕内容已变化，请重新读取后修改')
         text=item['text'].strip()
         if not text or len(text)>200:raise ValueError('修订字幕需要1至200个字符')
+        conflicts.extend(dict(x,index=i) for x in caption_regression.check(p['captions'][i],text,evidence))
         caps[i]['text']=text;caps[i].pop('words',None);corrections.append(i)
+    if conflicts:
+        return copy.deepcopy(p),{'revision':p['revision'],'can_apply':False,'issues':conflicts,'speech_check':evidence_scope,
+            'scope':'未保存任何字幕修改；同批修改整体保留原状，原音未改。'}
     result=[];splits=[];unresolved=[];cache={}
     if args.get('reflow',True) and p.get('voice_compilation'):
         errors=narration.compilation_issues(p)
@@ -107,7 +114,8 @@ def build(p,args):
     overflow=caption_layout.issues(result,(q.get('production') or {}).get('plan',{}).get('caption_size',48))
     report={'revision':p['revision'],'before':len(caps),'after':len(result),'corrected_indices':corrections,
             'split_count':len(splits),'splits':splits,'unresolved':unresolved,'issues':overflow,
-            'can_apply':True,'renderable':not overflow,
+            'readability_candidates':caption_layout.readability(result),
+            'can_apply':True,'renderable':not overflow,'speech_check':evidence_scope,
             'scope':'只修显示字幕；自动分段仅用已有ASR字音。没有听审或改动音频。'}
     return q,report
 
@@ -138,6 +146,7 @@ def refine(args):
             if not state.get('ready'):raise ValueError('制作计划已过期，请先修复来源：'+'；'.join(state.get('issues',[])))
         q,report=build(p,args)
         if args.get('dry_run',True):return dict(report,dry_run=True)
+        if not report['can_apply']:raise ValueError(core.dump(report))
         if q['captions']==p['captions']:return dict(report,changed=False)
         core.commit_change(p,q,'按字音修订显示字幕，不改口播和镜头')
         return dict(report,changed=True,revision=q['revision'])

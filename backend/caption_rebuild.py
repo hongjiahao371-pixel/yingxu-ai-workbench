@@ -43,6 +43,14 @@ def prepare(p,args):
         rebuilt.append({'start':start,'end':end,'text':text});cursor=b
     if cursor!=len(words):raise ValueError('分组未覆盖整段剪后字音，不静默删除剩余字幕')
     check_boundaries(words,args['groups'])
+    from . import caption_regression
+    old={'start':take['start'],'end':take['end'],'text':''.join(p['captions'][i]['text'] for i in selected)}
+    conflicts=caption_regression.check(old,''.join(c['text'] for c in rebuilt),words)
+    for i in selected:
+        original=p['captions'][i]
+        replacement=''.join(c['text'] for c in rebuilt if c['start']<original['end'] and c['end']>original['start'])
+        conflicts.extend(caption_regression.check(original,replacement,words))
+    if conflicts:raise ValueError('字幕重建会改写已识别的口语：'+core.dump(conflicts))
     if any(b['start']<a['end'] for a,b in zip(rebuilt,rebuilt[1:])):raise ValueError('字幕分组时间重叠，请合并相交字音')
     q=copy.deepcopy(p);caps=[c for i,c in enumerate(q['captions']) if i not in selected]+rebuilt
     caps.sort(key=lambda c:c['start'])

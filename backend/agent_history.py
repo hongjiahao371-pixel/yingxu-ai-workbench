@@ -170,6 +170,8 @@ def checkpoint(r,force=False):
     current['narration_overview_progress']=current_overview_progress(r,project)
     from . import agent_progress
     current['work_decisions']=agent_progress.checkpoint(project)
+    from .agent_read_receipts import snapshot
+    current['delivered_read_results']=snapshot(r,project['revision'])
     from . import narration_focus
     reviews=narration_focus.review_index(project)
     current['available_source_reviews']=reviews[-12:]

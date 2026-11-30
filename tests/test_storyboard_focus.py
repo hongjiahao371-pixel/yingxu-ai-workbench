@@ -63,7 +63,7 @@ def test_hundreds_of_reuses_are_bounded_without_losing_actual_totals(project):
 
 
 def test_visual_search_only_uses_fresh_observations_and_keeps_index(project):
-    sb.record_observation(project['id'],'b',0,'包装上可读型号 ABC，静止画面','test','run')
+    sb.record_observation(project['id'],'b',0,'包装上可读型号 ABC，静止画面','test','run',structured={'status':'structured_candidate'})
     result=agent_overviews.assets(project,{'query':'abc','has_observations':True})
     assert result['total']==1 and result['items'][0]['index']==1
     assert result['items'][0]['observation_count']==1

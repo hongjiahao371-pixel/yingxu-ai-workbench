@@ -71,6 +71,7 @@ def context(p,r,tid):
     return t,words,evidence_id(p,r,t,words)
 
 def rows_for(p,r):
+    from . import caption_layout
     _,_,caps=narration.source_state(p)
     mapping=p['voice_compilation']['mapping']
     missing=[]
@@ -100,6 +101,7 @@ def rows_for(p,r):
         for i,c in displays:
             duration=c['end']-c['start'];length=len(checks.normalize(c['text']))
             if length>=6 and (duration<.6 or length/max(duration,.001)>12):flags.append({'kind':'caption_timing_candidate','caption_index':i,'start':c['start'],'end':c['end'],'text':c['text']})
+            flags.extend(dict(x,caption_index=i) for x in caption_layout.readability([c]))
         score=SequenceMatcher(None,checks.normalize(text),checks.normalize(actual),autojunk=False).ratio()
         repeat=any('repeat' in x['kind'] or 'restart' in x['kind'] for x in selected)
         repeat=repeat or any(r['issues'][i]['kind']=='asr_repeat_candidate' for i in differences)
@@ -119,7 +121,7 @@ def read(p,r,args):
     if not tid:
         ordered=sorted(rows,key=lambda x:(-x['priority'],x['index']))
         return agent_project_read.bounded_page(p,args,ordered)|{'available':True,'current':True,'scope':SCOPE,
-            'ordering':'优先重复线索、有声剪点、疑似显示过快/缺识别，再看差异；index是实际选段顺序，不是排序后的offset。',
+            'ordering':'优先重复线索、有声剪点、疑似显示过快/堆叠长句/缺识别，再看差异；index是实际选段顺序，不是排序后的offset。',
             'next':'narration_read(section=verification_takes,take_id=...)取单段字音与原音复查范围；一次完成一处再继续。'}
     row=next((x for x in rows if x['take_id']==tid),None)
     if row is None:raise ValueError('选段不存在')

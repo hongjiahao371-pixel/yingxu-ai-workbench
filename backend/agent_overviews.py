@@ -38,7 +38,9 @@ def assets(p,args):
         if observed:
             try:fp=core.fingerprint(a['path'])
             except OSError:fp=None
-            samples=[x for x in observed if x['asset_id']==a['id'] and x['fingerprint']==fp]
+            samples=storyboard.latest_views([x for x in observed if x['asset_id']==a['id'] and x['fingerprint']==fp])
+        legacy_count=sum(not x.get('structured') for x in samples)
+        samples=[x for x in samples if (x.get('structured') or {}).get('status')=='structured_candidate']
         if 'has_observations' in args and bool(samples)!=args['has_observations']:continue
         searchable=' '.join(str(a.get(k,'')) for k in ('id','name','path','description','tags'))+' '+' '.join(x['text'] for x in samples)
         if term and term not in normalized(searchable):continue
@@ -50,6 +52,8 @@ def assets(p,args):
             if k in a:row[k]=a[k]
         row['lut_ready']=bool(a.get('lut'))
         row['observation_count']=len(samples)
+        row['legacy_observation_count']=legacy_count
+        row['observation_scope']='结构化单帧候选，未经独立验证；旧版自由文字不参与检索，需重新观察'
         row['last_observation']=({'seconds':samples[-1]['seconds'],'text':samples[-1]['text'][:900]} if samples else None)
         rows.append(row)
     return page(p,args,rows,'assets')

@@ -185,8 +185,10 @@ def update(args):
             raise ValueError('一次处理 1–10 条不同候选')
         records = []
         for item in updates:
-            if item['id'] not in current or item['status'] not in STATUSES:
-                raise ValueError('候选或状态无效；不支持手写 fixed/已修复，须修改后重新检查')
+            if item['id'] not in current:
+                raise ValueError('候选编号不存在或已失效；修改字幕或重跑检查后须重新 diagnostic_read 获取当前 id 和 snapshot，不能保存旧编号。')
+            if item['status'] not in STATUSES:
+                raise ValueError('状态无效；不支持手写 fixed/已修复，须修改后重新检查')
             row = current[item['id']]
             validate_evidence(p, row, item)
             record = {'id': row['id'], 'check': row['check'], 'binding': row['binding'],

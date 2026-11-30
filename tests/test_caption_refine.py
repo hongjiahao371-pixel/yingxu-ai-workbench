@@ -88,3 +88,13 @@ def test_source_plan_unresolved_keeps_text_and_reports_overflow():
     q,report=cr.build(p,{})
     assert q==p and report['can_apply'] and not report['renderable']
     assert report['unresolved'][0]['index']==0
+
+
+def test_readable_width_can_still_stack_sentences_with_reflow_disabled():
+    c={'start':671.84,'end':676.4,'text':'它的轻量化佩戴在静态办公时完全够用32小时的综合续航完全'}
+    assert not caption_layout.issues([c])
+    p={'revision':0,'captions':[c]}
+    q,report=cr.build(p,{'reflow':False})
+    assert q==p and report['can_apply'] and report['renderable']
+    assert report['readability_candidates'][0]['caption_index']==0
+    assert not caption_layout.readability([dict(c,text='32小时的综合续航完全能胜任日常需求')])
