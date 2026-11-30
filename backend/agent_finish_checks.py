@@ -168,6 +168,7 @@ def catalog(p, workflow):
 
 def report(run, p, workflow):
     from . import diagnostic_review
+    from . import sequence_review
     tasks = []
     state = run.get('diagnostic_reads', {})
 
@@ -200,7 +201,10 @@ def report(run, p, workflow):
     pending = [t['next'] for t in tasks if not t['complete']]
     if dispositions['next']:
         pending.append(dispositions['next'])
+    sequence=sequence_review.coverage(p)
+    if latest and run.get('allow_vision') and (not sequence.get('complete') or sequence.get('flagged_count')):
+        pending.append({'tool':'sequence_read','arguments':{'project_id':p['id'],'section':'summary'}})
     return {'revision': p['revision'], 'export_id': latest['id'] if latest else None,
         'complete': all(t['complete'] for t in tasks), 'tasks': tasks,
         'pending': pending, 'scope': SCOPE, 'dispositions': dispositions,
-        'full_visual_review': False, 'full_audio_review': False}
+        'sequence_review':sequence, 'full_visual_review': False, 'full_audio_review': False}

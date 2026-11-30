@@ -22,7 +22,8 @@ def nudge(run, project, workflow):
            (project.get('voice_compilation') or {}).get('id'),
            [[t['key'],t['complete'],t.get('read',0),t.get('next')] for t in checks.get('tasks',[])],
            (checks.get('dispositions') or {}).get('counts'),
-           (checks.get('dispositions') or {}).get('snapshot')]
+           (checks.get('dispositions') or {}).get('snapshot'),
+           {k:(checks.get('sequence_review') or {}).get(k) for k in ('binding','reviewed','flagged_count')}]
     old=run.get('unfinished_continuation') or {}
     attempts=old.get('attempts',0) if old.get('token')==token else 0
     if attempts>=2:

@@ -58,6 +58,9 @@ class Bridge:
                 content=[]
                 if isinstance(value,dict) and isinstance(value.get('frame'),dict) and value['frame'].get('type')=='image':content.append(value.pop('frame'))
                 if isinstance(value,dict):
+                    for row in value.pop('sequence_frames',[]):
+                        content.append({'type':'text','text':'scene_id='+row['scene_id']})
+                        content.append(row['frame'])
                     for row in value.get('comparison_frames',[]):
                         image=row.pop('frame',None)
                         if image and image.get('type')=='image':

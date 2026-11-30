@@ -60,3 +60,24 @@ def test_api_dry_run_commit_stale_revision_and_scope(project):
     assert 'shot_replace_range' in {t['function']['name'] for t in agent_runner.tool_defs('full')}
     for scope in ('inspect','labels','audio','color'):
         assert 'shot_replace_range' not in {t['function']['name'] for t in agent_runner.tool_defs(scope)}
+
+
+def test_cross_profile_repair_requires_explicit_target_grade_and_preserves_sound(project,tmp_path):
+    args=arguments(project);project['assets'][0]['log_profile']='unknown';project['assets'][1]['log_profile']='rec709'
+    with pytest.raises(ValueError,match='grade'):sr.prepare(project,args)
+    args['grade']={'profile':'neutral','rgb_gains':[1,1,1],'midtone_delta':0,'saturation':1,'brightness':.02,'stabilization':'none'}
+    q,result=sr.prepare(project,args)
+    assert result['color_handling']=='explicit_target_grade' and q['scenes'][1]['finishing_grade']==args['grade']
+    assert q['scenes'][1]['exposure']==pytest.approx(.1) and not q['scenes'][1]['stabilize']
+    assert sd.current_design(q) and q['captions']==project['captions']
+    project['assets'][1]['log_profile']='dlog2';project['assets'][1]['lut']=''
+    with pytest.raises(ValueError,match='LUT'):sr.prepare(project,args)
+
+
+@pytest.mark.parametrize('lut',['','missing.cube'])
+def test_same_log_profile_cannot_bypass_target_lut_by_omitting_grade(project,lut):
+    for asset in project['assets']:asset['log_profile']='dlog2'
+    project['assets'][1]['lut']=lut
+    before=copy.deepcopy(project)
+    with pytest.raises(ValueError,match='LUT'):sr.prepare(project,arguments(project))
+    assert project==before

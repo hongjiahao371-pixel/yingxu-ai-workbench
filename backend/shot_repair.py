@@ -1,5 +1,6 @@
 """Replace a bounded picture interval without moving narration or music."""
 import copy
+from pathlib import Path
 from . import core,media,editorial,production,sound_design as sound
 
 def prepare(p,args):
@@ -15,13 +16,22 @@ def prepare(p,args):
     assets={a['id']:a for a in p['assets']};source=assets.get(args['asset_id']);old_asset=assets[original['asset_id']]
     if not source or source.get('excluded') or source['kind'] not in ('video','image'):raise ValueError('替换需要本工程可用实拍或图片素材')
     if source.get('fingerprint') and core.fingerprint(source['path'])!=source['fingerprint']:raise ValueError('替换素材文件已改变')
-    if source.get('log_profile')!=old_asset.get('log_profile'):raise ValueError('替换素材色彩模式不同，不能直接继承旧调色；请另行编排调色')
+    grade=args.get('grade')
+    if source.get('log_profile') in ('dlog','dlog2','dlog_m') and not Path(source.get('lut') or '').is_file():
+        raise ValueError('替换的 Log 素材尚未选择可用的还原 LUT')
+    if grade is not None:
+        production.grade(grade)
+        if grade['profile']!='neutral':raise ValueError('替换画面需要 neutral 与目标素材已选 LUT，不能盲套旧还原方式')
+    if source.get('log_profile')!=old_asset.get('log_profile') and grade is None:raise ValueError('替换素材色彩模式不同，不能直接继承旧调色；请明确提供目标 grade 并检查目标 LUT')
     q=copy.deepcopy(p);pieces=[];replacement_id=None
     for a,b,replacing in spans:
         s=copy.deepcopy(original);s['frames']=b-a;s.pop('storyboard_unit',None)
         s['id']=original['id'] if len(spans)==1 else original['id']+'_'+production.digest([a,b,args['asset_id'] if replacing else 'retained'])[:8]
         if replacing:
             s.update(asset_id=source['id'],source_in=args['source_in'],labels=copy.deepcopy(args['labels']),note=args['reason'])
+            if grade is not None:
+                s.update(finishing_grade=copy.deepcopy(grade),exposure=grade.get('brightness',0)/.2,
+                    saturation=grade['saturation'],denoise=grade.get('denoise',False),stabilize=grade['stabilization']!='none')
             s['title']='';replacement_id=s['id']
         else:
             if old_asset['kind']!='image':s['source_in']+=a/fps
@@ -51,7 +61,8 @@ def prepare(p,args):
     if errors:raise ValueError('替换后检查失败：'+errors[0]['text'])
     report={'scene_id':original['id'],'replacement_scene_id':replacement_id,'result_scene_ids':[s['id'] for s in pieces],
             'timeline_start':absolute+start/fps,'timeline_end':absolute+end/fps,'frames':end-start,
-            'audio_changed':False,'scope':'仅替换所选画面区间与明确提交的标识；口播、字幕、试听与配乐时钟不变，音效保留绝对触发时间。需实际预览确认型号和调色。'}
+            'audio_changed':False,'color_handling':'explicit_target_grade' if grade is not None else 'same_profile_inherited',
+            'scope':'仅替换所选画面区间与明确提交的标识；口播、字幕、试听与配乐时钟不变，音效保留绝对触发时间。需实际预览确认型号和调色。'}
     return q,report
 
 def replace(args):

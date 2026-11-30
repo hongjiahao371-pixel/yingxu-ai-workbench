@@ -14,6 +14,7 @@ READ.update({'visual_read','visual_check','graphic_catalog','graphic_preview','s
 READ.add('content_audit')
 READ.add('editor_formats')
 READ.add('diagnostic_read')
+READ.update({'sequence_read','sequence_inspect','sequence_record'})
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
@@ -335,6 +336,31 @@ def execute_step(r,call,job_runner,stop):
         value={**value,**agent_toolbox.activate(r,args)}
         value['tool_groups']=agent_toolbox.catalog({t['function']['name'] for t in tool_defs(r['scope'],r.get('delivery_directory',''))})
     r['observed_revision']=core.get_project(r['project_id'])['revision']
+    if name=='sequence_inspect':
+        from . import sequence_review
+        import base64
+        public={k:v for k,v in value.items() if k!='sequence_frames'};public['image_urls']=[]
+        for item in value['sequence_frames']:
+            ident=core.uid();(folder()/(r['id']+'_'+ident+'.jpg')).write_bytes(base64.b64decode(item['frame']['data']))
+            url=f'/api/agent/runs/{r["id"]}/images/{ident}'
+            public['image_urls'].append({'scene_id':item['scene_id'],'url':url});log(r,'frame','已提取连续镜头实际画面',url=url)
+        if not r.get('allow_vision') or budget_exhausted(r) or stop.is_set():
+            return {**public,'review_status':'extracted_only','note':'仅提取图片，未计入已审阅镜头。'}
+        reply=model_step(r,sequence_review.messages(value),vision=True)
+        log(r,'sequence_review_raw',reply.get('content',''))
+        try:
+            record=sequence_review.record({'project_id':r['project_id'],'packet_id':value['packet_id'],
+                'items':sequence_review.parse(reply.get('content','')),'observer':'internal_model:'+str(r['id'])})
+            return {**public,'review_status':'recorded','review':record}
+        except (ValueError,KeyError,TypeError) as exc:
+            # Real whole-film runs can return a valid JSON batch with omitted or
+            # invented IDs. Never map replies by list position or count them as
+            # reviewed; give the agent explicit smaller requests to inspect.
+            return {**public,'review_status':'invalid','reason':clean(exc)[:600],
+                'next_batches':[{'tool':'sequence_inspect','arguments':{
+                    'project_id':r['project_id'],'scene_ids':[item['scene_id']]}}
+                    for item in value['items']],
+                'note':'本批未记录审阅覆盖；原始回复保留在任务日志。可按 next_batches 逐镜头重新检查，每项仍会产生一次新的模型请求；本工具没有自动重试。'}
     if name in ('inspect_frame','graphic_preview'):
         frame=value.pop('frame');image_id=core.uid();image_path=folder()/(r['id']+'_'+image_id+'.jpg')
         import base64
@@ -539,7 +565,7 @@ def start(pid,body,job_runner):
     prompt+=' 原始逐字时间异常或把长停顿合进一个字时，可run_job(narration_source_verify,start,seconds<=30,expected_revision)，再narration_read(source_reviews,review_id)取本地重新识别字音。该步骤不改原稿或剪辑；使用局部证据的upsert_take须写source_review_id和reason，选段必须在复核范围内。不要忽略原音异常或凭估算切掉字。'
     prompt+=' 口播编译后运行本地 narration_verify，随后分页读取 narration_read(verification_issues/verification_script)；这是实际剪后音轨的重新识别，不能用计划字幕检查代替。差异可能由识别造成，应查原始字音、mapping 与实际音轨，禁止仅改字幕消掉问题。复核没有听觉感知，不能宣称已通听。修改口播后重新运行，不能沿用旧结果。局部ASR也会吞掉重录并把它们合进一个长时单字。word_timing_candidates只是线索；不能因为刚改过、局部文字只有一遍或没有听觉证据就判定剪后重复为慢读误判。发生冲突，用更短且互不重叠的原音窗口分别识别尝试，按新证据选择完整一遍。一次take_context读取一个问题及邻段，立即保存少量修订，不堆叠全篇数组。'
     prompt+=' 用户指定 delivery_directory 时，检查当前完整导出后可用 deliver_export 复制到该目录，不能换位置。局部标识/调色任务也可以完整 render，不能因此扩大修改范围。若用户只要预览则不要额外整片渲染或复制。复制前先 workflow_read 核对已有交付，避免重复复制；失败保持未交付，不得绕过版本、文件或问题检查。复制不是审美和听感验收。未指定目录则报告导出位置，不自行选择。'
-    prompt+=' 每次回复最多8个工具调用；读取工具返回的真实素材时长，inspect_frame 的 seconds 必须小于时长。保存字幕校正不会补回漏掉的音频，必须核对选段实际包含的逐字首尾。'
+    prompt+=' 每次回复最多8个工具调用；读取工具返回的真实素材时长，inspect_frame 的 seconds 必须小于时长。保存字幕校正不会补回漏掉的音频，必须核对选段实际包含的逐字首尾。完整成片导出后加载review工具组，sequence_read查看全片未审镜头，sequence_inspect逐批查看前中后三帧和相邻镜头，不只检查个别单帧。mismatch和uncertain需具体核对，不能靠字幕掩饰错误画面；coverage.complete只说明镜头覆盖，不是质量通过。'
     prompt+=' completion_target=export 表示持续推进到当前工程完整导出。完整 render 自动附上实际成片诊断 postflight；读取候选并抽帧，确认的问题修订后重新导出。扫描失败或未执行须如实报告。仍遵守修改范围、请求预算、停止和错误保护。只生成预览不满足该目标，导出不等于听审或客户验收。completion_target=review 保留普通任务结束方式。该目标不授权复制到其他目录。'
     from .agent_progress import INSTRUCTION
     if scope=='full':prompt+=INSTRUCTION
