@@ -398,11 +398,33 @@ def execute_step(r,call,job_runner,stop):
             public['image_urls'].append({'scene_id':item['scene_id'],'url':url});log(r,'frame','已提取连续镜头实际画面',url=url)
         if not r.get('allow_vision') or budget_exhausted(r) or stop.is_set():
             return {**public,'review_status':'extracted_only','note':'仅提取图片，未计入已审阅镜头。'}
-        reply=model_step(r,sequence_review.messages(value),vision=True)
-        log(r,'sequence_review_raw',reply.get('content',''))
+        items=[]
+        # Some providers silently inspect only the first image in a request.
+        # Keep a single scene board per call, with its own previous/next context;
+        # validate its original ID before aggregating an atomic batch record.
+        for board in value['sequence_frames']:
+            if budget_exhausted(r) or stop.is_set():
+                return {**public,'review_status':'partial','unrecorded_observations':items,
+                    'note':'本批未全部完成，所有镜头均未记入覆盖；需继续检查。每个镜头单独请求，不把已提取图片当作看过。'}
+            part={**value,'items':[x for x in value['items'] if x['scene_id']==board['scene_id']],
+                  'sequence_frames':[board]}
+            reply=model_step(r,sequence_review.messages(part),vision=True)
+            log(r,'sequence_review_raw',reply.get('content',''))
+            try:
+                parsed=sequence_review.parse(reply.get('content',''))
+                if len(parsed)!=1 or not isinstance(parsed[0],dict) or parsed[0].get('scene_id')!=board['scene_id']:
+                    raise ValueError('本次回复必须且只能回答当前图片的原 scene_id')
+                items.extend(parsed)
+            except (ValueError,KeyError,TypeError) as exc:
+                return {**public,'review_status':'invalid','reason':clean(exc)[:600],
+                    'next_batches':[{'tool':'sequence_inspect','arguments':{'project_id':r['project_id'],'scene_ids':[x['scene_id']]}} for x in value['items']],
+                    'note':'单图回复未对应原镜头编号，本批未记录覆盖，不按位置补齐或自动重试。'}
+        if stop.is_set():
+            return {**public,'review_status':'partial','unrecorded_observations':items,
+                    'note':'判断返回时任务已停止，本批未保存审阅覆盖。'}
         try:
             record=sequence_review.record({'project_id':r['project_id'],'packet_id':value['packet_id'],
-                'items':sequence_review.parse(reply.get('content','')),'observer':'internal_model:'+str(r['id'])})
+                'items':items,'observer':'internal_model:'+str(r['id'])})
             return {**public,'review_status':'recorded','review':record}
         except (ValueError,KeyError,TypeError) as exc:
             # Real whole-film runs can return a valid JSON batch with omitted or
@@ -623,7 +645,7 @@ def start(pid,body,job_runner):
     if scope=='full':prompt+=INSTRUCTION
     prompt+=' 已完成精剪的工程只修口播错序时，先保存旧精剪版本号，production_release 后显式 move_take，再 narration_compile；用 finishing_reorder 按真实原音映射恢复原画面、字幕和声音设计，先 dry_run 再保存。不要重新编排整片来修两句话。工具拒绝跨切口标识或音效时，读取具体镜头处理，不能删掉全部标识/配乐来绕过。恢复后检查边界、content_audit 和实际口播复核，并做局部预览；有未解决项保持 review。'
     prompt+=' 全文字幕校对使用project_read(caption_overview,limit=20)，无逐字大数组。每页核对后立即用captions_refine(reflow=false)保存已确认的少量修正，再读下一页；不确定的原音/参数另记progress_record(status=needs_review)。不能先反复读取全文而迟迟不保存。内容候选是待判断差异，不以清零为目标。'
-    prompt+=' 剪后口播核对优先narration_read(verification_takes,limit=8)，按优先队列逐段查看；再带take_id读取同段完整字幕、剪后识别、文稿候选、原音复查范围与既有证据，避免在零散差异间来回翻。包内source_review_excerpts显示原音局部识别在保留范围内的完整字音，边界字音另列；对照差异，不默认剪后识别正确。疑似重录或漏句先用原音短窗口复查，不只修改字幕。若原音正确而字幕时间严重错位，用captions_rebuild_take按核对包words的半开索引分组，明确完整文字，不估计时间；每次保存后narration_verify刷新依据，已有已确认文字不得无故退回旧ASR错字。'
+    prompt+=' 剪后口播核对优先narration_read(verification_takes,limit=8)，按优先队列逐段查看；再带take_id读取同段完整字幕、剪后识别、文稿候选、原音复查范围与既有证据，避免在零散差异间来回翻。包内source_review_excerpts显示原音局部识别在保留范围内的完整字音，边界字音另列；对照差异，不默认剪后识别正确。compiled_timing_candidates 提醒剪后ASR把多次试说合成一个长字音的风险；即使文字与文稿吻合也要看原音短窗口，不能当作无重复。疑似重录或漏句先用原音短窗口复查，不只修改字幕。若原音正确而字幕时间严重错位，用captions_rebuild_take按核对包words的半开索引分组，明确完整文字，不估计时间；每次保存后narration_verify刷新依据，已有已确认文字不得无故退回旧ASR错字。'
     prompt+=' cut_edge_candidates来自实际编译时的原音10毫秒电平。ASR文字齐全不能证明字尾未切断：有声边界需要查看原音短窗的signal与前后字音。只有确认是尾音延续、且下一个语句尚未开始，才把剪点置于相邻低电平；相邻原片选段共享边界应同时调整，避免重复样本或把尾音留到下一句。不要仅凭RMS自动删字或移动有意连读剪点。完整局部复核窗口需包含新选段，旧ASR把停顿记在下一字内时用适当的新局部复核澄清，不盲改时间。'
     prompt+=' 非整视频帧剪点或补回完整原音句子，使用finishing_reconform。先记录当前有实际精剪的source_revision，production_release后narration_patch修订并编译，显式分组迁移精剪；不能为了适配视频帧截断字音。原始ASR连续多个字零时长、一个字拖长数秒、字幕有整句而剪后ASR没有，都要局部原音核对，不可用字幕文字当作声音存在的证据。修订后继续全篇核对并完整导出，局部预览仅用于检查修订位置。'
     prompt+=' ASR没有文字的区间不能直接称为实际停顿或截字。用narration_read(section=verification_signal,take_id,start,seconds<=30)读取当前精剪音轨实测电平；start必须用精剪时间线秒数。仅能据此报告高/低电平，不能确认语义、正确剪点或安全可删；两份ASR一致也不是独立听审，不能断言识别错误而音轨无错。需要判断读音时明确仍需回听，不用总结中的肯定措辞绕过未解决状态。'
@@ -632,7 +654,7 @@ def start(pid,body,job_runner):
     prompt+=' 检查候选还必须逐项处理：diagnostic_read(status=actionable,limit=5) 读取问题队列，diagnostic_update 写具体判断与依据。确认问题用 needs_fix，随后实际返修并重跑有关检查；禁止手写 fixed 或靠改状态假装修好。不能确认、需听审或超出授权范围的用 deferred 并解释原因，保留待复核，不盲改。not_an_error 需要确切依据，不能用于口播差异/漏句；画面扫描候选需按 required_frame_seconds 逐帧抽取并实际解读，单帧不能排除闪帧或跳变。每批最多10项，保存后刷新 review_revision；改动、重识别或新导出后旧判断可能失效。历史 no_longer_detected 不是质量验收。结束时列出所有待复核数量及具体原因，不用通用完成声明掩盖它们。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     prompt+=' 原片中的具体操作不能靠素材描述或几张全景猜位置。加载picture组，用source_inspect按原时间分段抽帧，手机界面可crop放大；source_read检索实际观察。present仅为该帧候选，按refine缩小区间，再shot_candidate_inspect带目的镜头和精确源区间核对首尾、风险帧、ASR口播及前后画面。shot_candidate_read查询有效判断；仅suitable候选packet_id可作为shot_replace_range的candidate_packet_id，先dry_run。改了入点/时长或版本必须重新检查，不可复用旧批准。absent/无结果不能证明整段没拍；未查区间继续检查，设备首页或预设页不能充当自定义EQ演示。身份未知需inspect_frame对照，不从文件名或问题推断。'
-    prompt+=' 字幕长句或拆词先加载narration组，caption_segment_read先收齐候选编号，再take_ids配compact=true分批取紧凑表（列名在boundary_columns），按语义选择cut_ids；fixed_cut_ids必须包含，保留原字幕型号与下句数字间的边界。已确定分句且任务要求实际保存时，可直接caption_segment_apply(dry_run=false)，执行器会自动先预检再保存，失败整批不动。若单独dry_run=true成功，必须继续保存才算完成，不要反复重读相同核对包；最多8段一批。只重分不改字、音轨或猜时间；suggested仅考虑长度停顿，不是语义答案；不能把已校正型号改回ASR拼写。'
+    prompt+=' 字幕长句或拆词先加载narration组，caption_segment_read先收齐候选编号，再take_ids配compact=true分批取紧凑表（列名在boundary_columns），按语义选择cut_ids；fixed_cut_ids必须包含，保留原字幕型号与下句数字间的边界。已确定分句且任务要求实际保存时，可直接caption_segment_apply(dry_run=false)，执行器会自动先预检再保存，失败整批不动。若单独dry_run=true成功，必须继续保存才算完成，不要反复重读相同核对包；最多8段一批。只重分不改字、音轨或猜时间；suggested仅考虑长度停顿，不是语义答案；不能把已校正型号改回ASR拼写。严格cut_ids不足时不要反复重试或勉强拆词；先run_job(narration_verify)刷新字幕对照（音轨未变会复用真实识别），再narration_read(verification_takes,take_id)对照原显示文字和字音索引，用captions_rebuild_take(preserve_text=true)显式分组，逐字保留已校正文字；边界必须对应实际字音，不能按字数均分。每次保存后刷新核验再读下一段。分组通过仍须检查实际导出字幕和词尾，不能视为听审。'
     prompt+=agent_toolbox.INSTRUCTION
     prompt+=' 字幕候选的 text 可能合并了多条字幕；修改时必须使用 caption_rows 内对应编号的原文作为 expected_text。失败回执中的当前字幕也仅供重新核对，不能直接重放旧修改。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),

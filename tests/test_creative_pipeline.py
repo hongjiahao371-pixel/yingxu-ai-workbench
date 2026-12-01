@@ -24,7 +24,8 @@ def project(tmp_path):
     core.save_project(p);return p
 
 def specs():
-    rows=[copy.deepcopy(x['spec']) for x in gt.catalog()['templates']]
+    catalog={x['id']:x['spec'] for x in gt.catalog()['templates']}
+    rows=[copy.deepcopy(catalog[k]) for k in ('product_compare','signal_split','report_focus')]
     for c in rows[0]['columns']:c['image']={'asset_id':'p0','seconds':0}
     rows[2]['image']={'asset_id':'p1','seconds':0}
     return rows

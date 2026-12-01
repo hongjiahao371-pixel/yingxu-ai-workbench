@@ -93,6 +93,18 @@ def rows_for(p,r):
         selected=[x for x in clues if x.get('take_id')==t['take_id'] or x.get('first_take_id')==t['take_id']]
         differences=[i for i,x in enumerate(r['issues']) if any(s['take_id']==t['take_id'] for s in x.get('source_segments',[]))]
         flags=[]
+        # Whole-take ASR can collapse several attempts into one apparently
+        # correct word. Surface its actual clock even if captions match exactly.
+        timing=[]
+        for candidate in local.timing_candidates(recognized,t['start'],t['end']):
+            lo=max(t['start'],candidate['start']);hi=min(t['end'],candidate['end'])
+            if hi<lo:continue
+            scale=t.get('speed',1)
+            sa=t['source_start']+(lo-t['start'])*scale
+            sb=t['source_start']+(hi-t['start'])*scale
+            timing.append({**candidate,'kind':'compiled_'+candidate['kind'],
+                'source_segments':[{'take_id':t['take_id'],'start':sa,'end':sb}],
+                'explanation':'实际剪后识别的单字异常拉长或多个字音挤在同一时刻，可能掩盖重录。仅为复查线索；请用更短、互不重叠的原音窗口核对，不自动删音，也不能以转写只出现一遍排除重复。'})
         edge_flags=[{'kind':'voiced_cut_edge_candidate','edge':edge,'rms_dbfs':value['rms_dbfs'],
                      'source_time':t['source_start' if edge=='head' else 'source_end'],
                      'explanation':'实际解码的剪点10毫秒窗口仍有明显声音；ASR文字完整也可能截断字尾。读取局部原音和signal低电平区间后核对，不自动移动剪点或判定错误。'}
@@ -107,12 +119,12 @@ def rows_for(p,r):
         repeat=repeat or any(r['issues'][i]['kind']=='asr_repeat_candidate' for i in differences)
         # Heuristics order the queue, never suppress evidence or decide edits.
         source_unavailable=any(x['kind']=='source_review_unavailable' for x in selected)
-        priority=3 if repeat or flags or edge_flags or source_unavailable or (text and not actual) else 2 if score<.8 or selected else 1 if differences else 0
+        priority=3 if repeat or flags or timing or edge_flags or source_unavailable or (text and not actual) else 2 if score<.8 or selected else 1 if differences else 0
         result.append({'index':index,'take_id':t['take_id'],'start':t['start'],'end':t['end'],
             'source_start':t['source_start'],'source_end':t['source_end'],'display_text':text,'recognized_text':actual,
             'caption_indices':[i for i,_ in displays],'difference_indices':differences,'text_similarity':round(score,3),
             'source_candidate_count':len(selected),'source_evidence_available':not source_unavailable,
-            'timing_candidates':flags,'cut_edge_candidates':edge_flags,'priority':priority})
+            'timing_candidates':flags,'compiled_timing_candidates':timing,'cut_edge_candidates':edge_flags,'priority':priority})
     return result,clues
 
 def read(p,r,args):
@@ -121,7 +133,7 @@ def read(p,r,args):
     if not tid:
         ordered=sorted(rows,key=lambda x:(-x['priority'],x['index']))
         return agent_project_read.bounded_page(p,args,ordered)|{'available':True,'current':True,'scope':SCOPE,
-            'ordering':'优先重复线索、有声剪点、疑似显示过快/堆叠长句/缺识别，再看差异；index是实际选段顺序，不是排序后的offset。',
+            'ordering':'优先重复线索、剪后异常字音时长、有声剪点、疑似显示过快/堆叠长句/缺识别，再看差异；index是实际选段顺序，不是排序后的offset。',
             'next':'narration_read(section=verification_takes,take_id=...)取单段字音与原音复查范围；一次完成一处再继续。'}
     row=next((x for x in rows if x['take_id']==tid),None)
     if row is None:raise ValueError('选段不存在')

@@ -68,6 +68,38 @@ def test_one_stale_source_review_keeps_other_takes_and_current_audio_readable(pr
     assert core.get_project(project['id'])==before
 
 
+@pytest.mark.parametrize('collapsed',[False,True])
+def test_matching_text_cannot_hide_abnormal_compiled_word_clocks(project,monkeypatch,collapsed):
+    p=copy.deepcopy(project);r=repair.report(p)
+    p['captions'][0]={'start':.1,'end':2.8,'text':r['transcript'][0]['text']}
+    words=r['transcript'][0]['words']
+    if collapsed:
+        for w in words[:3]:w.update(start=.1,end=.1)
+    else:
+        words[0].update(start=.1,end=1.8)
+    # Isolate this clue: no source repeat, caption-speed or cut-edge warning.
+    monkeypatch.setattr(repair.source_checks,'findings',lambda *a,**k:[])
+    p['voice_compilation']['cut_reviews']=[]
+    before=copy.deepcopy(p)
+    rows,_=repair.rows_for(p,r);row=next(x for x in rows if x['take_id']=='t0')
+    assert row['text_similarity']==1 and not row['timing_candidates']
+    assert row['priority']==3 and len(row['compiled_timing_candidates'])==1
+    clue=row['compiled_timing_candidates'][0]
+    assert clue['source_segments']==[{'take_id':'t0','start':.1,'end':.1 if collapsed else 1.8}]
+    assert '仅为复查线索' in clue['explanation'] and p==before
+
+
+def test_compiled_timing_clues_map_to_original_recording(project,monkeypatch):
+    p=copy.deepcopy(project);r=repair.report(p)
+    p['voice_compilation']['mapping'][1]['source_start']=103
+    r['transcript'][1]['words']=[{'start':3.2,'end':5.2,'text':'它'}]
+    monkeypatch.setattr(repair.source_checks,'findings',lambda *a,**k:[])
+    rows,_=repair.rows_for(p,r)
+    clue=next(x for x in rows if x['take_id']=='t1')['compiled_timing_candidates'][0]
+    assert clue['source_segments'][0]['start']==pytest.approx(103.2)
+    assert clue['source_segments'][0]['end']==pytest.approx(105.2)
+
+
 def test_single_take_script_lookup_keeps_full_script_without_realigning_all_takes(project,monkeypatch):
     from backend import content_audit
     p=project;r=repair.report(p)
@@ -134,6 +166,32 @@ def test_rebuild_full_scope_only_and_schema_rejects_arbitrary_time(project):
         assert 'captions_rebuild_take' not in {x['function']['name'] for x in agent_runner.tool_defs(scope)}
     a=args(project);a['groups'][0]['start']=0
     with pytest.raises(ValueError):agent_api.validate_arguments('captions_rebuild_take',a)
+
+
+def test_preserved_text_fallback_handles_asr_spelling_without_rewriting(project):
+    p=project;p['captions'][0]={'start':.1,'end':2.8,'text':'周围轰鸣声，依然进耳朵。'};core.save_project(p)
+    verify.verify(p['id'],Task());a=args(p)|{'preserve_text':True}
+    a['groups'][0]['text']='周围轰鸣声，';a['groups'][1]['text']='依然进耳朵。'
+    saved=agent_api.execute('captions_rebuild_take',a|{'dry_run':False},None)
+    q=core.get_project(p['id']);assert saved['text_preserved']
+    assert ''.join(c['text'] for c in q['captions'][:2])==p['captions'][0]['text']
+    assert [(c['start'],c['end']) for c in q['captions'][:2]]==[(.1,1.2),(1.3,2.8)]
+    assert q['voice_compilation']==p['voice_compilation'] and q['scenes']==p['scenes']
+
+
+@pytest.mark.parametrize('defect',['punctuation','deleted_word','short_flash','split_term'])
+def test_preserved_text_fallback_rejects_unsafe_groups(project,defect):
+    p=project;p['captions'][0]={'start':.1,'end':2.8,'text':'周围轰鸣声依然进耳朵'}
+    if defect=='short_flash':
+        r=json.loads(verify.destination(p).read_text('utf8'));r['transcript'][0]['words'][0]['end']=.2;core.write_json(verify.destination(p),r)
+    if defect=='split_term':p['captions'][0]['text']='周围轰鸣声骨传导拾音'
+    core.save_project(p);verify.verify(p['id'],Task());a=args(p)|{'preserve_text':True,'dry_run':False}
+    if defect=='punctuation':a['groups'][0]['text']+='，'
+    elif defect=='deleted_word':a['groups'][0]['text']='轰鸣声'
+    elif defect=='short_flash':a['groups']=[{'word_start':0,'word_end':1,'text':'周围'},{'word_start':1,'word_end':4,'text':'轰鸣声依然进耳朵'}]
+    else:a['groups']=[{'word_start':0,'word_end':3,'text':'周围轰鸣声骨传导拾'},{'word_start':3,'word_end':4,'text':'音'}]
+    with pytest.raises(ValueError):agent_api.execute('captions_rebuild_take',a,None)
+    assert core.get_project(p['id'])==p
 
 def test_source_excerpts_exclude_padding_and_separate_boundary_words(monkeypatch):
     r={'id':'review','start':0,'end':4,'captions':[{'words':[

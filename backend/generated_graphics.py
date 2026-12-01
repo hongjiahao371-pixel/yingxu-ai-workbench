@@ -16,7 +16,7 @@ def text(v,n=40):
     return v
 
 def validate(spec):
-    if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus'):
+    if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus','eq_adjust'):
         from .graphic_templates import validate as component_validate
         return component_validate(spec)
     if not isinstance(spec,dict) or set(spec)-{'template','heading','theme','frames','columns','note'}:raise ValueError('示意画面字段无效')
@@ -61,7 +61,7 @@ def typography(words,size,max_width,bold=True):
 
 class Renderer:
     def __new__(cls,spec):
-        if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus'):
+        if isinstance(spec,dict) and spec.get('template') in ('product_compare','signal_split','report_focus','eq_adjust'):
             from .graphic_templates import Renderer as ComponentRenderer
             return ComponentRenderer(spec)
         return super().__new__(cls)
@@ -113,7 +113,7 @@ class Renderer:
         return np.asarray(im)
 
 def create(args):
-    if isinstance(args.get('spec'),dict) and args['spec'].get('template') in ('product_compare','signal_split','report_focus'):
+    if isinstance(args.get('spec'),dict) and args['spec'].get('template') in ('product_compare','signal_split','report_focus','eq_adjust'):
         from .graphic_templates import create as component_create
         return component_create(args)
     spec=copy.deepcopy(validate(args['spec']));name=text(args['name'],80)

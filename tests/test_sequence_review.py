@@ -95,6 +95,22 @@ def test_paragraph_context_keeps_the_pair_subject_across_cuts(project):
     assert sr.shots(project)[1]['narration_context'][0]['text']=='Q2和SE一起比较'
 
 
+def test_listening_gap_carries_exact_insert_and_neighbors_without_inventing_speech(project,monkeypatch):
+    monkeypatch.setattr(sr.caption_regression,'words',lambda p:([],'实际ASR'))
+    project['voice_compilation']={'mapping':[
+        {'start':-2,'end':0,'text':'先听未开杜比'},
+        {'start':4,'end':6,'text':'下面介绍EQ'}]}
+    project['listening']=[{'start':0,'end':2,'product':'SE 未开杜比','group':'杜比对比','asset_id':'dry'},
+        {'start':2,'end':4,'product':'SE 开启杜比','group':'杜比对比','asset_id':'wet'}]
+    first,second=sr.shots(project)
+    assert first['spoken_text']==second['spoken_text']==''
+    assert first['listening'] and second['listening']
+    assert first['listening_context']==[project['listening'][0]]
+    assert second['listening_context']==[project['listening'][1]]
+    assert first['narration_context']==project['voice_compilation']['mapping']
+    assert second['narration_context']==first['narration_context']
+
+
 def test_mcp_sends_each_sequence_board_as_a_native_image(project,monkeypatch):
     from agent_mcp import Bridge
     value=packet(project)
@@ -111,7 +127,7 @@ def test_mcp_sends_each_sequence_board_as_a_native_image(project,monkeypatch):
     assert sr.coverage(project)['reviewed']==0
 
 
-@pytest.mark.parametrize('vision,limit,expected_calls',[(True,None,1),(False,None,0),(True,0,0)])
+@pytest.mark.parametrize('vision,limit,expected_calls',[(True,None,2),(False,None,0),(True,0,0)])
 def test_incomplete_batch_is_not_repaired_by_position_or_silently_retried(project,monkeypatch,tmp_path,vision,limit,expected_calls):
     import threading
     monkeypatch.setattr(agent_runner,'folder',lambda:tmp_path)
@@ -119,7 +135,7 @@ def test_incomplete_batch_is_not_repaired_by_position_or_silently_retried(projec
     calls=[]
     def reply(*args,**kwargs):
         calls.append(args)
-        # The real failure: valid JSON, but only one item for two actual boards.
+        # The provider repeats its first answer even for the next board.
         return {'content':json.dumps({'items':[{'scene_id':'s1','verdict':'suitable',
             'observed':'实际看到蓝色耳机','narrative_fit':'产品特写承接体验评论','issues':[]}]})}
     monkeypatch.setattr(agent_runner,'model_step',reply)
@@ -134,3 +150,30 @@ def test_incomplete_batch_is_not_repaired_by_position_or_silently_retried(projec
         assert [r['arguments']['scene_ids'] for r in result['next_batches']]==[['s1'],['s2']]
     else:
         assert result['review_status']=='extracted_only' and 'next_batches' not in result
+
+
+@pytest.mark.parametrize('limit,stop_last,expected',[(None,False,2),(1,False,0),(None,True,0)])
+def test_internal_review_uses_one_board_with_its_own_id_per_request(project,monkeypatch,tmp_path,limit,stop_last,expected):
+    import threading
+    monkeypatch.setattr(agent_runner,'folder',lambda:tmp_path)
+    monkeypatch.setattr(core,'api_key',lambda:'')
+    stop=threading.Event();calls=[]
+    def reply(run,messages,**kwargs):
+        content=messages[-1]['content']
+        images=[v for v in content if v['type']=='image_url']
+        assert len(images)==1
+        payload=json.loads(content[0]['text']);assert len(payload['items'])==1
+        item=payload['items'][0];calls.append(item['scene_id'])
+        assert item['scene_id'] in ('s1','s2') and 'previous' in item
+        run['requests']+=1
+        if stop_last and len(calls)==2:stop.set()
+        return {'content':json.dumps({'items':[{'scene_id':item['scene_id'],'verdict':'suitable',
+            'observed':'实际看到蓝色耳机','narrative_fit':'产品特写承接体验评论','issues':[]}]})}
+    monkeypatch.setattr(agent_runner,'model_step',reply)
+    run={'id':core.uid(),'project_id':project['id'],'scope':'inspect','status':'running',
+         'observed_revision':project['revision'],'allow_vision':True,'requests':0,'request_limit':limit,'events':[]}
+    out=agent_runner.execute_step(run,{'function':{'name':'sequence_inspect','arguments':core.dump({
+        'project_id':project['id'],'scene_ids':['s1','s2']})}},None,stop)
+    assert calls==(['s1'] if limit==1 else ['s1','s2'])
+    assert sr.coverage(project)['reviewed']==expected
+    assert out['review_status']==('recorded' if expected else 'partial')

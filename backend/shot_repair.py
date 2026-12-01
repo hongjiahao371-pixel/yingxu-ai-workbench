@@ -14,7 +14,14 @@ def prepare(p,args):
     spans=[(0,start,False),(start,end,True),(end,total,False)];spans=[x for x in spans if x[1]>x[0]]
     if any(b-a<6 for a,b,_ in spans):raise ValueError('替换会产生不足 0.2 秒的碎镜头，请调整范围')
     assets={a['id']:a for a in p['assets']};source=assets.get(args['asset_id']);old_asset=assets[original['asset_id']]
-    if not source or source.get('excluded') or source['kind'] not in ('video','image'):raise ValueError('替换需要本工程可用实拍或图片素材')
+    if not source or source.get('excluded') or source['kind'] not in ('video','image','graphic'):raise ValueError('替换需要本工程可用实拍、图片或已保存的示意组件')
+    if source['kind']=='graphic':
+        from . import generated_graphics
+        if source.get('generated_by')!='workbench':raise ValueError('示意替换须使用工作台创建的组件')
+        spec=generated_graphics.load(source['path'])
+        if spec!=source.get('graphic_spec'):raise ValueError('示意规格与素材记录不一致')
+        if args['source_in'] or end-start>spec['frames']:raise ValueError('示意需从零开始且覆盖替换区间')
+        if args.get('grade',{}).get('stabilization')!='none':raise ValueError('示意组件须明确关闭增稳')
     if source['kind']=='video':
         from . import shot_candidate
         shot_candidate.require(p,args)

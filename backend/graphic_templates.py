@@ -6,11 +6,12 @@ import numpy as np
 from PIL import Image,ImageDraw,ImageOps
 from . import core,media,production as pr
 
-NAMES={'product_compare':'产品图文对比','signal_split':'分频与独立驱动','report_focus':'报告重点放大'}
+NAMES={'product_compare':'产品图文对比','signal_split':'分频与独立驱动','report_focus':'报告重点放大','eq_adjust':'EQ 调节原理示意'}
 
 def catalog():
     common={'frames':150,'theme':'light','animation':'reveal','accent':'#5B8DEF'}
     return {'templates':[
+        {'id':'eq_adjust','name':NAMES['eq_adjust'],'description':'示意低中高频相对调整；固定显示非 APP 实录、非实测频响，不能作为产品功能的实证。','spec':{**common,'template':'eq_adjust','heading':'自定义 EQ','product':'产品型号'},'sound_hint':'保留原配音；示意不处理试听声音'},
         {'id':'product_compare','name':NAMES['product_compare'],'description':'真实产品图、型号和参数按列对齐，逐行显现。','spec':{**common,'template':'product_compare','heading':'核心差异','columns':[{'title':'产品 A','rows':[{'label':'参数名称','value':'填写数值'}]},{'title':'产品 B','rows':[{'label':'参数名称','value':'填写数值'}]}]},'images':'每列 image={asset_id,seconds}，图片或实拍视频帧；须填写真实素材。','sound_hint':'轻点击或短柔和提示音，避开口播重音'},
         {'id':'signal_split','name':NAMES['signal_split'],'description':'处理、驱动与高低音分支分层展开，沿路径显示信号脉冲。','spec':{**common,'template':'signal_split','heading':'信号如何到达单元','columns':[{'title':'方案 A','nodes':['功放','感容分频','高音单元','中低音单元']},{'title':'方案 B','nodes':['数字处理','独立功放','高音单元','中低音单元']}]},'sound_hint':'节点轻点，整组揭示用短确认音'},
         {'id':'report_focus','name':NAMES['report_focus'],'description':'真实报告自底部进入，放大指定区域，再用荧光笔突出原文。','spec':{**common,'template':'report_focus','heading':'报告中的关键数据','focus':[.1,.2,.8,.4],'highlights':[[.15,.25,.6,.08]],'source_label':'请填写报告名称与页码'},'images':'image={asset_id,seconds} 只能选择已导入的真实报告图片，不生成或伪造报告。','sound_hint':'纸张移动配短摩擦声，划重点配轻落点'}],
@@ -29,6 +30,9 @@ def rect(value):
     if w<=0 or h<=0 or x+w>1.000001 or y+h>1.000001:raise ValueError('区域越界')
 
 def validate(s):
+    if isinstance(s,dict) and s.get('template')=='eq_adjust':
+        from .eq_graphic import validate as eq_validate
+        return eq_validate(s)
     from .generated_graphics import text
     allowed={'template','frames','theme','animation','accent','heading','note'}
     t=s.get('template');allowed|={'image','focus','highlights','source_label'} if t=='report_focus' else {'columns'}
@@ -91,6 +95,11 @@ def freeze(spec,p,folder):
 def dependencies(spec):return [c['image']['path'] for c in images(spec) if c.get('image') and 'path' in c['image']]
 
 class Renderer:
+    def __new__(cls,spec):
+        if isinstance(spec,dict) and spec.get('template')=='eq_adjust':
+            from .eq_graphic import Renderer as EQRenderer
+            return EQRenderer(spec)
+        return super().__new__(cls)
     def __init__(self,spec):
         from .generated_graphics import typography
         self.s=validate(spec);self.dark=spec.get('theme','light')=='dark';self.bg=(16,23,34) if self.dark else (244,246,250)

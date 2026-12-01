@@ -13,7 +13,7 @@ MODULES = (
     'core.py', 'media.py', 'production.py', 'production_build.py',
     'production_render.py', 'production_graphics.py', 'production_privacy.py',
     'label_renderer.py', 'editorial.py', 'caption_layout.py',
-    'generated_graphics.py', 'graphic_templates.py',
+    'generated_graphics.py', 'graphic_templates.py', 'eq_graphic.py',
     'render_engine.py', 'render_resume.py', 'render_identity.py',
 )
 

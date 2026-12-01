@@ -51,6 +51,21 @@ def prepare(p,args):
         replacement=''.join(c['text'] for c in rebuilt if c['start']<original['end'] and c['end']>original['start'])
         conflicts.extend(caption_regression.check(original,replacement,words))
     if conflicts:raise ValueError('字幕重建会改写已识别的口语：'+core.dump(conflicts))
+    if args.get('preserve_text',False):
+        from . import caption_segments as segments
+        original=[p['captions'][i] for i in selected]
+        if ''.join(c['text'] for c in rebuilt)!=old['text']:
+            raise ValueError('保留原文分句必须逐字保留已有显示文字，包括标点和空格；不能把型号改回识别拼写')
+        problems=segments.issues(rebuilt,(p.get('production') or {}).get('plan',{}).get('caption_size',48))
+        problems.extend('分句拆开完整词语：'+','.join(f['terms']) for f in segments.flags(rebuilt) if f['kind']=='split_term')
+        # Preserve original ASCII separators (e.g. Q2 | 400) and their clocks.
+        offsets={};offset=0
+        for left,right in zip(rebuilt,rebuilt[1:]):
+            offset+=len(left['text']);offsets[offset]=(left['end'],right['start'])
+        for edge in segments.preserved_edges(original):
+            if offsets.get(edge['offset'])!=(edge['left_end'],edge['right_start']):
+                problems.append('原字幕相邻型号/数字的边界及时间必须保留，请使用 caption_segment_apply')
+        if problems:raise ValueError('保留原文分句未通过：'+'；'.join(problems))
     if any(b['start']<a['end'] for a,b in zip(rebuilt,rebuilt[1:])):raise ValueError('字幕分组时间重叠，请合并相交字音')
     q=copy.deepcopy(p);caps=[c for i,c in enumerate(q['captions']) if i not in selected]+rebuilt
     caps.sort(key=lambda c:c['start'])
@@ -59,7 +74,7 @@ def prepare(p,args):
     if issues:raise ValueError('重建字幕超过安全行宽，请按字音分组')
     caption_refine.apply_captions(p,q,caps)
     return q,{'take_id':take['take_id'],'evidence_id':eid,'replaced_indices':selected,'new_captions':rebuilt,
-        'word_count':len(words),'audio_changed':False,'can_apply':True,
+        'word_count':len(words),'audio_changed':False,'can_apply':True,'text_preserved':old['text']==''.join(c['text'] for c in rebuilt),
         'scope':'仅按实际剪后ASR字音时间重建本段显示字幕；文字由调用者明确提供，不证明ASR正确、原音完整或重录已删除。其他段字幕、声音和镜头保持原样。'}
 
 def rebuild(args):
