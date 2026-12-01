@@ -15,6 +15,9 @@ def prepare(p,args):
     if any(b-a<6 for a,b,_ in spans):raise ValueError('替换会产生不足 0.2 秒的碎镜头，请调整范围')
     assets={a['id']:a for a in p['assets']};source=assets.get(args['asset_id']);old_asset=assets[original['asset_id']]
     if not source or source.get('excluded') or source['kind'] not in ('video','image'):raise ValueError('替换需要本工程可用实拍或图片素材')
+    if source['kind']=='video':
+        from . import shot_candidate
+        shot_candidate.require(p,args)
     if source.get('fingerprint') and core.fingerprint(source['path'])!=source['fingerprint']:raise ValueError('替换素材文件已改变')
     grade=args.get('grade')
     if source.get('log_profile') in ('dlog','dlog2','dlog_m') and not Path(source.get('lut') or '').is_file():

@@ -12,7 +12,7 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 81 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 84 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
@@ -129,3 +129,5 @@ python -X utf8 -m pytest tests/test_agent_studio_integration.py -q
 0.19.11 增加持久化问题处理队列，内外部 Agent 共用 `diagnostic_read` / `diagnostic_update`。读完检查还须登记具体判断及依据；`needs_fix` 继续实际返修，`deferred` 保留未解决原因，`not_an_error` 须有依据。禁止手写 `fixed`，修改后重新检查不再检出也不代表质量验收。内置 Agent 会在还有未判断或待返修项时继续提示，口播候选不能仅凭文字关闭，画面扫描排除误报需要当前导出的前中后实际抽帧及解读。已登记队列中的未解决项会阻止交付复制；待复核不会驱使模型无限盲改。网页“问题处理清单”显示当前及历史判断。详见[问题处理与复查](diagnostic-loop-v0.19.11.md)。
 
 0.19.12 的 `editor_handoff` 可传 `audio_layout=mix/stems/original`。默认 `mix` 保持兼容；`stems` 导出工作台独立声音轨（母带处理前），`original` 保留本版起导入的音频剪点。不要对整轨混音承诺自动拆轨；不得把旁附的参考混音再次叠加到分轨工程。读取结果中的 `audio_tracks`、`audio_clips`、`reference_mix` 和 `warnings`，并区分结构回读与客户端实际验收。详见[分轨交接](editor-audio-v0.19.12.md)。
+
+候选剪点检查：加载 `picture` 组，先 `source_inspect/source_read` 定位，再 `shot_candidate_inspect` 对照目的镜头、口播与实际源区间；外部 Agent 看图后用 `shot_candidate_record` 记录。视频 `shot_replace_range` 需传当前 `suitable` 检查的 `candidate_packet_id`，不再接受无检查的视频替换。详见 [0.19.22 检查契约](shot-candidates-v0.19.22.md)。

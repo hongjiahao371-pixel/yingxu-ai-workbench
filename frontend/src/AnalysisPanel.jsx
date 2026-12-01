@@ -4,6 +4,7 @@ import './analysis.css';
 import ReferenceExtras from './ReferenceExtras';
 import SoundPanel from './SoundPanel';
 import SourceReviewPanel from './SourceReviewPanel';
+import CandidateReviewPanel from './CandidateReviewPanel';
 const sec=t=>`${Math.floor(t/60)}:${(t%60).toFixed(1).padStart(4,'0')}`;
 const KIND={static:{cls:'st',label:'静态'},moving:{cls:'mv',label:'运动'},unstable:{cls:'un',label:'快速运动（不一定是抖动）'}};
 export default function AnalysisPanel({project,busy,configured,job,apply,choose,save,act}){
@@ -26,6 +27,7 @@ export default function AnalysisPanel({project,busy,configured,job,apply,choose,
  const assets=project.assets.filter(a=>a.kind==='video'&&!a.excluded);
  return <div className="analysis-page">
   <SourceReviewPanel key={project.id} project={project} busy={busy}/>
+  <CandidateReviewPanel key={'candidate-'+project.id} project={project}/>
   <div className="analysis-top">
    <section className="an-card">
     <div className="an-title"><ScanLine size={16}/><h2>参考片</h2>{stale&&<span className="an-stale"><AlertCircle size={12}/>参考片或分析已过期</span>}{dirty&&<span className="an-stale"><AlertCircle size={12}/>路径未保存，分析只针对已保存路径</span>}</div>
