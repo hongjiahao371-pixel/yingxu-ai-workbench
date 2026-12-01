@@ -17,6 +17,7 @@ READ.add('diagnostic_read')
 READ.update({'sequence_read','sequence_inspect','sequence_record'})
 READ.update({'source_read','source_inspect','source_record'})
 READ.update({'shot_candidate_read','shot_candidate_inspect','shot_candidate_record'})
+READ.add('caption_segment_read')
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
@@ -170,7 +171,7 @@ def model_step(r,messages,tools=None,vision=False):
 
 def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
-    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update'})
+    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update','caption_segment_apply'})
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
     if scope in ('full','labels'):names.add('visual_edit')
@@ -323,7 +324,7 @@ def execute_step(r,call,job_runner,stop):
             except Exception as exc:
                 result['postflight']={'status':'error','message':clean(exc)[:1800]}
         return result
-    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','finishing_reconform','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','visual_edit','sound_library_use') and not args.get('dry_run'):
+    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','finishing_reconform','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','caption_segment_apply','visual_edit','sound_library_use') and not args.get('dry_run'):
         checked=agent_api.execute(name,dict(args,dry_run=True),job_runner)
         if name not in ('storyboard_assign','storyboard_retime') and checked.get('can_apply') is False:raise ValueError(core.dump(checked.get('issues') or '本次操作尚不能应用，请查看干运行结果'))
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')
@@ -631,6 +632,7 @@ def start(pid,body,job_runner):
     prompt+=' 检查候选还必须逐项处理：diagnostic_read(status=actionable,limit=5) 读取问题队列，diagnostic_update 写具体判断与依据。确认问题用 needs_fix，随后实际返修并重跑有关检查；禁止手写 fixed 或靠改状态假装修好。不能确认、需听审或超出授权范围的用 deferred 并解释原因，保留待复核，不盲改。not_an_error 需要确切依据，不能用于口播差异/漏句；画面扫描候选需按 required_frame_seconds 逐帧抽取并实际解读，单帧不能排除闪帧或跳变。每批最多10项，保存后刷新 review_revision；改动、重识别或新导出后旧判断可能失效。历史 no_longer_detected 不是质量验收。结束时列出所有待复核数量及具体原因，不用通用完成声明掩盖它们。'
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     prompt+=' 原片中的具体操作不能靠素材描述或几张全景猜位置。加载picture组，用source_inspect按原时间分段抽帧，手机界面可crop放大；source_read检索实际观察。present仅为该帧候选，按refine缩小区间，再shot_candidate_inspect带目的镜头和精确源区间核对首尾、风险帧、ASR口播及前后画面。shot_candidate_read查询有效判断；仅suitable候选packet_id可作为shot_replace_range的candidate_packet_id，先dry_run。改了入点/时长或版本必须重新检查，不可复用旧批准。absent/无结果不能证明整段没拍；未查区间继续检查，设备首页或预设页不能充当自定义EQ演示。身份未知需inspect_frame对照，不从文件名或问题推断。'
+    prompt+=' 字幕长句或拆词先加载narration组，caption_segment_read先收齐候选编号，再take_ids配compact=true分批取紧凑表（列名在boundary_columns），按语义选择cut_ids；fixed_cut_ids必须包含，保留原字幕型号与下句数字间的边界。已确定分句且任务要求实际保存时，可直接caption_segment_apply(dry_run=false)，执行器会自动先预检再保存，失败整批不动。若单独dry_run=true成功，必须继续保存才算完成，不要反复重读相同核对包；最多8段一批。只重分不改字、音轨或猜时间；suggested仅考虑长度停顿，不是语义答案；不能把已校正型号改回ASR拼写。'
     prompt+=agent_toolbox.INSTRUCTION
     prompt+=' 字幕候选的 text 可能合并了多条字幕；修改时必须使用 caption_rows 内对应编号的原文作为 expected_text。失败回执中的当前字幕也仅供重新核对，不能直接重放旧修改。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),

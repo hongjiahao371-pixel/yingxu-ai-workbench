@@ -56,6 +56,10 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('caption_segment_read','检查字幕长句、长停留和已知拆词。无take_ids时分页列候选；先收齐编号再编辑。take_ids最多8段；Agent建议compact=true，按boundary_columns返回紧凑边界表及fixed_cut_ids，不含机械建议，减少历史回读。新增边界为真实ASR时刻；fixed为必须保留的原字幕边界，避免Q2与下一句400连成Q2400。非compact返回对象与本地建议，仅作长度提示。缺可靠时间明确不可用。',
+      {**PID,'take_ids':{'type':'array','minItems':1,'maxItems':8,'uniqueItems':True,'items':S},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':30},'compact':B},['project_id'],True),
+ tool('caption_segment_apply','按语义选择当前核对包里的分句点，批量重分最多8个选段，保留所有原显示文字、镜头、声音、字体和已混合音轨。takes各项cut_ids须按顺序来自caption_segment_read，不得传字符数或新文案。默认dry_run；检查24字符/单行、0.65–6秒与时间对应。不改字，也不修剪重录；每批先dry_run再保存。其他选段修改不使未变的核对包失效，expected_revision仍须最新。保存后实际预览检查。',
+      {**REV,'takes':{'type':'array','minItems':1,'maxItems':8,'items':obj({'take_id':S,'evidence_id':S,'cut_ids':{'type':'array','maxItems':100,'uniqueItems':True,'items':S},'reason':{'type':'string','minLength':8,'maxLength':1000}},['take_id','evidence_id','cut_ids','reason'])},'dry_run':B},['project_id','expected_revision','takes']),
  tool('shot_candidate_inspect','检查拟替换的精确视频区间：start_frame/end_frame是目的镜头内从0开始的相对帧号，按工程fps计时，不是时间线绝对帧号。例如171帧镜头全段填0和171。target只描述唯一可见状态。逐帧低清扫描选择首尾、最大变化/最低细节及中间帧，带剪后ASR和前后镜头。不是连续观看或验收。每次0.2–30秒，内置Agent最多3次看图+1次判断；外部Agent看图后shot_candidate_record。仅检查，不剪辑。',
       {**REV,'scene_id':S,'start_frame':I,'end_frame':I,'asset_id':S,'source_in':{'type':'number','minimum':0},'crop':CROP,'target':{'type':'string','minLength':3,'maxLength':200}},['project_id','expected_revision','scene_id','start_frame','end_frame','asset_id','source_in','target'],True),
  tool('shot_candidate_record','记录候选区间全部证据帧和与实际口播、前后构图对应的判断。suitable仅允许该区间替换预检，不能算成片质量验收；首尾加载/过渡、目标缺失或口播依据缺失不能批准。工程或素材变化使记录失效。',
@@ -372,6 +376,9 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name in ('caption_segment_read','caption_segment_apply'):
+        from . import caption_segments
+        return (caption_segments.read if name=='caption_segment_read' else caption_segments.apply)(args)
     if name in ('shot_candidate_read','shot_candidate_inspect','shot_candidate_record'):
         from . import shot_candidate
         return {'shot_candidate_read':shot_candidate.read,'shot_candidate_inspect':shot_candidate.inspect,'shot_candidate_record':shot_candidate.record}[name](args)

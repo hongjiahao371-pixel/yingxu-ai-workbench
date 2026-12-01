@@ -12,11 +12,13 @@
 
 1. 按 README 安装依赖并构建网页。
 2. 通用宿主使用 `examples/mcp.json`。ZCode 使用 `examples/zcode.json` 的 `mcp.servers` 结构，或按下面的连接助手配置；把 Python 与桥接文件路径替换为真实绝对路径。
-3. 重载宿主的 MCP 配置，确认能列出 84 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
+3. 重载宿主的 MCP 配置，确认能列出 86 个工具；调用 `agent_capabilities` 获取工具与工作流说明。
 4. 首次导出前用 `render_engine_status` 检查实际编码、滤镜与字体；再用 `workbench_status` 找到项目，再用返回的真实项目编号读取 `project_handoff` 与 `project_read`。
 5. 根据工具 schema 读取编辑规则及完整要求，使用当前 `revision` 和相应范围提交操作。
 
 工具 schema 由运行中的服务提供，保持宿主与后台版本一致。不要猜测素材编号、选段编号、导出编号或剪点。
+
+0.19.23 的字幕分句操作同样可由外部 Agent 调用：`caption_segment_read` 取得实际字音边界，`caption_segment_apply` 只选择切点、保留原文字。内置 Agent 可加载 `narration` 组；先收齐候选编号再编辑，保存后核对实际预览。具体限制及真实模型未通过的部分见[字幕语义分句](caption-segmentation-v0.19.23.md)。
 
 ## ZCode 连接助手
 

@@ -3,6 +3,7 @@ import {Play,Plus,Trash2,Check,Scissors,ArrowDown,AudioLines} from 'lucide-react
 import './narration.css';
 import NarrationAudit from './NarrationAudit';
 import NarrationVerification from './NarrationVerification';
+import CaptionSegments from './CaptionSegments';
 
 const stamp=n=>`${Math.floor((n||0)/60).toString().padStart(2,'0')}:${((n||0)%60).toFixed(2).padStart(5,'0')}`;
 const cleanInserts=rows=>rows.map(({source_fingerprint,...row})=>row);
@@ -25,6 +26,7 @@ export default function NarrationPanel({project,busy,api,act,job}){
  const plan=async(dry_run)=>{const result=await act(()=>call('narration_plan',{expected_revision:project.revision,takes,inserts,reset_timeline:reset,dry_run}),dry_run?null:'选段已保存，可以生成精剪口播');if(result)setChecked(result.plan)};
  const recordings=project.assets.filter(a=>['video','audio'].includes(a.kind));
  return <div className="narration-page">
+  <CaptionSegments project={project} busy={busy} call={call} act={act}/>
   {error&&<div role="alert" className="voice-error">{error}</div>}
   <section className="voice-overview"><div><span className="eyebrow">先剪好声音，再安排画面</span><h2>一句话，留下最好的一遍。</h2><p>逐段选择原始录音。生成后，字幕与试听一起重新对齐；原文件和旧版本都保留。</p></div><div className="voice-stats"><span><b>{takes.length}</b>保留选段</span><span><b>{inserts.length}</b>试听插入</span><span><b>1.0×</b>原始语速</span></div></section>
   <div className="voice-players"><section><div><AudioLines size={18}/><h3>原始口播</h3></div>{state?.source_url?<audio ref={player} controls preload="metadata" src={state.source_url+'?revision='+project.revision} onTimeUpdate={e=>{if(stop.current!==null&&e.target.currentTime>=stop.current){e.target.pause();stop.current=null}}}/>:<p>在「文稿与声音」设置原始录音。</p>}<p>选段的入点、出点都对应这份原始录音。</p></section><section><div><Scissors size={18}/><h3>精剪口播</h3><span className="voice-pill">{state?.compiled_current?'已生成':'待生成'}</span></div>{state?.compiled_current?<audio key={state.compiled.id} controls preload="metadata" src={state.compiled_url}/>:<p>选好片段后，生成并回听剪接位置。</p>}<p>{state?.compiled_current?`${stamp(state.compiled.duration)} · 试听位置预留静音，实际录音会在成片混音中加入。`:'不自动改变语速；需要回听型号尾字和句间衔接。'}</p></section></div>
