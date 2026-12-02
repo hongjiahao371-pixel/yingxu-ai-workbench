@@ -17,7 +17,7 @@ READ.add('diagnostic_read')
 READ.update({'sequence_read','sequence_inspect','sequence_record'})
 READ.update({'source_read','source_inspect','source_record'})
 READ.update({'shot_candidate_read','shot_candidate_inspect','shot_candidate_record'})
-READ.add('caption_segment_read')
+READ.update({'caption_segment_read','editorial_screen','reviewed_repair_plan'})
 READ.update({'render_engine_status','agent_capabilities','timeline_read','review_context','revision_diff','style_pack_list','evaluation_check'})
 LOCAL_JOBS={'timeline_preview','export_scan','scan','transcribe','motion','reference_scan','reference_audio','sound_semantics','preview','render','narration_compile','narration_verify','narration_source_verify','concat','production_prepare'}
 AUDIO_JOBS={'timeline_preview','preview','render','production_prepare'}
@@ -171,7 +171,7 @@ def model_step(r,messages,tools=None,vision=False):
 
 def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
-    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update','caption_segment_apply'})
+    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update','caption_segment_apply','reviewed_layer_apply'})
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
     if scope in ('full','labels'):names.add('visual_edit')
@@ -324,7 +324,7 @@ def execute_step(r,call,job_runner,stop):
             except Exception as exc:
                 result['postflight']={'status':'error','message':clean(exc)[:1800]}
         return result
-    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','finishing_reconform','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','caption_segment_apply','visual_edit','sound_library_use') and not args.get('dry_run'):
+    if name in ('style_pack_apply','project_edit','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','finishing_reconform','production_release','graphic_create','production_edit','sound_plan','captions_refine','captions_rebuild_take','caption_segment_apply','reviewed_layer_apply','visual_edit','sound_library_use') and not args.get('dry_run'):
         checked=agent_api.execute(name,dict(args,dry_run=True),job_runner)
         if name not in ('storyboard_assign','storyboard_retime') and checked.get('can_apply') is False:raise ValueError(core.dump(checked.get('issues') or '本次操作尚不能应用，请查看干运行结果'))
     if stop.is_set():raise ValueError('任务已请求停止，本步不再执行')

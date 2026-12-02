@@ -10,7 +10,7 @@ GROUPS = {
     'finishing': ('精剪准备、释放、标识和调色', 'production_read production_preflight production_release production_edit'),
     'graphics': ('图形和标识组件', 'visual_read visual_edit visual_check graphic_catalog graphic_preview graphic_create'),
     'style': ('风格、参考片与制作配方', 'style_pack_list style_pack_apply reference_read production_recipe_list production_recipe_read production_recipe_verify'),
-    'review': ('连续镜头画面理解、批注、版本差异与验收案例', 'sequence_read sequence_inspect sequence_record review_context review_update revision_diff evaluation_check'),
+    'review': ('连续镜头画面理解、批注、版本差异与验收案例', 'editorial_screen reviewed_repair_plan reviewed_layer_apply sequence_read sequence_inspect sequence_record review_context review_update revision_diff evaluation_check'),
     'transfer': ('PR、达芬奇、剪映交接与工程打包', 'editor_formats editor_handoff project_package deliver_export'),
 }
 INSTRUCTION = ('\n工具说明按需加载，以减少每轮输入。常用检查与字幕修正已提供；其他工具先调用 '

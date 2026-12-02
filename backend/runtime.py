@@ -2,7 +2,7 @@
 import hashlib
 from pathlib import Path
 
-VERSION='0.19.24'
+VERSION='0.19.25'
 def source_hash():
     h=hashlib.sha256()
     for p in sorted(Path(__file__).parent.glob('*.py')):

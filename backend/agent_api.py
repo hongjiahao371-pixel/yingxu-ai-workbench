@@ -56,6 +56,9 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('editorial_screen','通查字幕、疑似重录和自定义 EQ 演示的声画证据。先收齐分页候选，再核对实际原音和镜头。', {**PID,'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':40}},['project_id'],True),
+ tool('reviewed_repair_plan','对照同一工程经实际完整导出的指定历史版本，按真实原音挑出可复用的重录剪点与试听迁移操作。输出供 narration_patch 等工具执行。', {**PID,'source_revision':I},['project_id','source_revision'],True),
+ tool('reviewed_layer_apply','从指定历史完整导出恢复明确选中的字幕或镜头。字幕绑定原音采样，画面还需匹配整片时钟、镜头编号与边界。默认仅预检。', {**REV,'source_revision':I,'caption_take_ids':NOTE_IDS,'scene_ids':NOTE_IDS,'dry_run':B},['project_id','source_revision','expected_revision']),
  tool('caption_segment_read','检查字幕长句、长停留和已知拆词。无take_ids时分页列候选；先收齐编号再编辑。take_ids最多8段；Agent建议compact=true，按boundary_columns返回紧凑边界表及fixed_cut_ids，不含机械建议，减少历史回读。新增边界为真实ASR时刻；fixed为必须保留的原字幕边界，避免Q2与下一句400连成Q2400。非compact返回对象与本地建议，仅作长度提示。缺可靠时间明确不可用。',
       {**PID,'take_ids':{'type':'array','minItems':1,'maxItems':8,'uniqueItems':True,'items':S},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':30},'compact':B},['project_id'],True),
  tool('caption_segment_apply','按语义选择当前核对包里的分句点，批量重分最多8个选段，保留所有原显示文字、镜头、声音、字体和已混合音轨。takes各项cut_ids须按顺序来自caption_segment_read，不得传字符数或新文案。默认dry_run；检查24字符/单行、0.65–6秒与时间对应。不改字，也不修剪重录；每批先dry_run再保存。其他选段修改不使未变的核对包失效，expected_revision仍须最新。保存后实际预览检查。',
@@ -376,6 +379,12 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name=='editorial_screen':
+        from .editorial_screening import read
+        return read(args)
+    if name in ('reviewed_repair_plan','reviewed_layer_apply'):
+        from . import editorial_recovery
+        return (editorial_recovery.plan if name=='reviewed_repair_plan' else editorial_recovery.apply)(args)
     if name in ('caption_segment_read','caption_segment_apply'):
         from . import caption_segments
         return (caption_segments.read if name=='caption_segment_read' else caption_segments.apply)(args)

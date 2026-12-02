@@ -5,7 +5,7 @@ from difflib import SequenceMatcher
 from . import core, caption_refine as refine, caption_layout as layout, caption_regression as regression
 from . import production as pr, narration_repair as repair, narration_verification as verify
 
-VERSION = 3
+VERSION = 4
 MAX_CHARS = 24
 MIN_SECONDS = .65
 MAX_SECONDS = 6.
@@ -163,6 +163,10 @@ def packet(p,tid,words,basis):
     if len(text)>1200:raise ValueError('该选段文字过长，需先局部核对')
     cuts,reason=boundaries(text,chosen,preserved_edges(caps))
     if reason:raise ValueError(reason)
+    from . import script_segmentation
+    known={c['offset'] for c in cuts}
+    cuts.extend(c for c in script_segmentation.spoken_edges(text,chosen,p.get('script',''),preserved_edges(caps)) if c['offset'] not in known)
+    cuts.sort(key=lambda c:c['offset'])
     result={'take_id':tid,'start':caps[0]['start'],'end':caps[-1]['end'],'text':text,'caption_indices':selected,
         'existing_captions':caps,'boundaries':cuts,'word_basis':basis,
         'caption_size':(p.get('production') or {}).get('plan',{}).get('caption_size',p.get('caption_size',48)),
@@ -173,6 +177,8 @@ def packet(p,tid,words,basis):
     result['evidence_id']=pr.digest({'version':VERSION,'take':take,'caps':caps,'words':chosen,
         'audio':{k:audio[k] for k in ('version','model','compiled_id','audio_fingerprint','mapping_signature')},
         'boundaries':cuts,'size':result['caption_size']})
+    from .script_segmentation import proposal
+    result['script_suggested']=proposal(result,p.get('script',''))
     result['suggested']=suggestion(result)
     return result
 
@@ -184,6 +190,8 @@ def compact(packet):
     result={k:packet[k] for k in keys}
     result['boundary_columns']=['id','offset','left_end','right_start','left_context','right_context','fixed']
     result['boundaries']=[[c['id'],c['offset'],c['left_end'],c['right_start'],c['left_context'],c['right_context'],bool(c.get('fixed'))] for c in packet['boundaries']]
+    if packet.get('script_suggested',{}).get('available'):
+        result['script_suggested']=packet['script_suggested']
     result['fixed_cut_ids']=[c['id'] for c in packet['boundaries'] if c.get('fixed')]
     return result
 
