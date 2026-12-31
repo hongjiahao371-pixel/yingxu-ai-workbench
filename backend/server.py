@@ -1,5 +1,5 @@
 from __future__ import annotations
-import copy,json,mimetypes,os,re,shutil,subprocess,zipfile
+import re,copy,json,mimetypes,os,re,shutil,subprocess,zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 from fastapi import FastAPI,Request,UploadFile,File,HTTPException
@@ -20,6 +20,127 @@ from . import editorial,agent_api,recipes,narration,agent_runner,production_buil
 from starlette.concurrency import run_in_threadpool
 
 init();agent_runner.recover();app=FastAPI(title='映序 · AI 剪辑工作台',version=runtime.VERSION)
+
+from . import layer_store, storage61
+storage61.startup()
+
+@app.get('/api/projects/{pid}/storage')
+def disk_status(pid):
+    return JSONResponse(storage61.status(pid),headers={'Cache-Control':'no-store'})
+
+@app.post('/api/projects/{pid}/storage/cleanup')
+async def storage_cleanup(pid,request:Request):
+    from . import cleanup61
+    runtime.ensure_current()
+    data=await run_in_threadpool(cleanup61.execute,pid,await request.json())
+    return JSONResponse(data,headers={'Cache-Control':'no-store'})
+
+@app.post('/api/projects/{pid}/storage')
+async def disk_action(pid,request:Request):
+    runtime.ensure_current()
+    return await run_in_threadpool(storage61.start,pid,await request.json())
+
+@app.get('/api/projects/{pid}/layers')
+def layer_status(pid):
+    return layer_store.state(pid)
+
+@app.post('/api/projects/{pid}/layers')
+async def layer_action(pid,request:Request):
+    runtime.ensure_current()
+    return await run_in_threadpool(layer_store.change,pid,await request.json())
+
+from .layer_access import MediaIndex, media_response
+_layer_index=MediaIndex()
+
+@app.api_route('/api/projects/{pid}/layers/files/{directory}/{key}',methods=['GET','HEAD'])
+def layer_media(pid,directory,key,request:Request):
+    file=layer_store.media_file(pid,directory,key,index=_layer_index)
+    return media_response(file,request)
+
+from . import layer_camera, layer_native
+
+from fastapi.responses import Response,StreamingResponse
+
+@app.get('/api/projects/{pid}/layers/files/color55/subject-{token}/frames/{index}')
+def subject_plane(pid:str,token:str,index:int):
+    from . import layer_live
+    if not re.fullmatch('[A-Za-z0-9_-]{1,64}',pid) or not layer_live._token_ok(token) or not 0<=index<900:
+        raise ValueError('蒙版编号无效')
+    with connect() as db:layer_store._revision(db,pid)
+    folder=layer_live._root(pid)
+    z=folder/(token+'.zip')
+    if not z.is_file() or z.is_symlink() or folder.is_symlink():raise ValueError('缺少主体蒙版')
+    with zipfile.ZipFile(z) as pack:
+        name='%05d.png'%index
+        if name not in pack.namelist() or pack.getinfo(name).file_size>12*1024**2:raise ValueError('主体帧不存在')
+        raw=pack.read(name)
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'no-store'})
+
+def _live_body(frames):
+    return StreamingResponse(frames,media_type='application/octet-stream',headers={'Cache-Control':'no-store, no-transform'})
+
+@app.get('/api/projects/{pid}/layers/stream/{key}/{version}')
+def live_plane(pid:str,key:str,version:int,begin:int,end:int):
+    from . import layer_stream
+    return _live_body(layer_stream.feed(pid,key,version,begin,end))
+
+@app.get('/api/projects/{pid}/layers/art/{key}/{version}')
+def art_plane(pid:str,key:str,version:int,begin:int,end:int):
+    from . import layer_artplane
+    import struct,zlib
+    def run():
+        last=None
+        for n,x,y,w,h,raw in layer_artplane.frames(pid,key,version,begin,end):
+            # Use a repeat marker only for the exact same plane and layout.
+            # Per-frame timing is retained even for a long stationary title.
+            if last is not None and raw is last[0] and last[1:]==(x,y,w,h):
+                yield struct.pack('<6I',0xffffffff,n,x,y,w,h)
+                continue
+            data=zlib.compress(raw,1) if w*h else b''
+            last=raw,x,y,w,h
+            yield struct.pack('<6I',len(data),n,x,y,w,h)+data
+    return _live_body(run())
+
+@app.get('/api/projects/{pid}/layers/native')
+def layer_native_sources(pid):
+    return JSONResponse(layer_native.timeline_sources(pid),headers={'Cache-Control':'no-store'})
+
+@app.get('/api/projects/{pid}/layers/native/{key}/index')
+def layer_native_index(pid,key):
+    return JSONResponse(layer_native.timeline_index(pid,key),headers={'Cache-Control':'no-store'})
+
+@app.get('/api/projects/{pid}/layers/camera')
+def camera_sources(pid):
+    return JSONResponse(layer_camera.sources(pid),headers={'Cache-Control':'no-store'})
+
+@app.get('/api/projects/{pid}/layers/camera/{key}/index')
+def camera_index(pid,key):
+    return JSONResponse(layer_camera.index(pid,key),headers={'Cache-Control':'no-store'})
+
+@app.api_route('/api/projects/{pid}/layers/camera/{key}/media',methods=['GET','HEAD'])
+def camera_media(pid,key,request:Request):
+    return layer_camera.media(pid,key,request)
+
+@app.post('/api/projects/{pid}/revision-review')
+async def revision_review_action(pid,request:Request):
+    from . import revision_review
+    runtime.ensure_current()
+    body=await request.json()
+    p=get_project(pid)
+    if not isinstance(body,dict) or body.get('expected_revision')!=p['revision']:raise ValueError('请刷新并重新选择当前版本')
+    return await run_in_threadpool(revision_review.read,p)
+
+@app.post('/api/projects/{pid}/revision-probe')
+async def revision_probe_action(pid,request:Request):
+    from . import revision_media
+    runtime.ensure_current()
+    return await run_in_threadpool(revision_media.probe_project,pid,await request.json())
+
+@app.post('/api/projects/{pid}/director/{action}')
+async def director_action(pid,action,request:Request):
+    from . import director
+    runtime.ensure_current()
+    return await run_in_threadpool(director.execute,pid,action,await request.json())
 
 @app.post('/api/projects/{pid}/visual/{action}')
 async def visual_action(pid,action,request:Request):
@@ -60,7 +181,9 @@ async def local_only(request:Request,call_next):
 @app.exception_handler(ValueError)
 async def value_error(request,e):return JSONResponse({'detail':str(e)},400)
 @app.get('/api/health')
-def health():return {'ok':True,'app':'yingxu-workbench',**runtime.status()}
+def health():
+    from wb_port import instance_id
+    return {'ok':True,'app':'yingxu-workbench','instance':instance_id(),**runtime.status()}
 @app.get('/api/render-engine')
 def render_engine_status(refresh:bool=False):
     from .render_engine import status
@@ -70,6 +193,62 @@ def bootstrap():
     return {'runtime':runtime.status(),'projects':[{'id':p['id'],'name':p['name'],'status':p['status'],'updated':p['updated'],'asset_count':len(p['assets']),'scene_count':len(p['scenes'])} for p in list_projects()],'provider':provider_config(),'system':{'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'concat_installed':bool(concat_bridge.binary()),'concat_path':concat_bridge.binary(),'data_dir':str(DATA),'platform':'Windows'},'jobs':job_list()}
 @app.get('/api/projects/{pid}')
 def project(pid):return {'project':public_project(get_project(pid)),'jobs':job_list(pid),'events':events(pid),'agent_active':AGENT_PROJECTS.get(pid)}
+@app.get('/api/projects/{pid}/picture-check')
+def picture_report(pid,source:str,id:str):
+    from . import picture_check
+    return picture_check.read(pid,source,id)
+
+@app.post('/api/projects/{pid}/edit-advice')
+async def editorial_advice(pid,request:Request):
+    from . import edit_advice
+    return await run_in_threadpool(edit_advice.read,pid,await request.json())
+
+@app.post('/api/projects/{pid}/visual-echo')
+async def compare_appearance(pid,request:Request):
+    from . import visual_echo
+    return await run_in_threadpool(visual_echo.check,pid,await request.json())
+
+@app.post('/api/projects/{pid}/score-mix')
+async def apply_score_mix(pid,request:Request):
+    from . import score_mix
+    runtime.ensure_current()
+    return await run_in_threadpool(score_mix.apply,pid,await request.json())
+
+@app.get('/api/projects/{pid}/review-notes')
+def read_review_notes(pid,source:str,id:str):
+    from . import review_notes
+    return review_notes.read(pid,source,id)
+
+@app.post('/api/projects/{pid}/review-notes')
+async def save_review_notes(pid,request:Request):
+    from . import review_notes
+    runtime.ensure_current()
+    return await run_in_threadpool(review_notes.save,pid,await request.json())
+
+@app.post('/api/projects/{pid}/review-sync')
+async def sync_reference(pid,request:Request):
+    from . import review_sync
+    runtime.ensure_current()
+    return await run_in_threadpool(review_sync.locate,pid,await request.json())
+
+@app.post('/api/projects/{pid}/shot-polish')
+async def polish_shot(pid,request:Request):
+    from . import shot_polish
+    runtime.ensure_current()
+    return await run_in_threadpool(shot_polish.apply,pid,await request.json())
+
+@app.get('/api/projects/{pid}/cut-review')
+def review_cut(pid,offset:int=0,limit:int=100):
+    from . import cut_safety
+    if offset<0 or not 1<=limit<=500:raise ValueError('页码或数量超出范围')
+    return cut_safety.report(get_project(pid),offset,limit)
+
+@app.post('/api/projects/{pid}/cut-settings')
+async def protect_cut(pid,request:Request):
+    from . import cut_safety
+    runtime.ensure_current()
+    return await run_in_threadpool(cut_safety.configure,pid,await request.json())
+
 @app.get('/api/projects/{pid}/timeline')
 def timeline(pid,export_id:str=''):
     from .timeline_view import view,at_revision
@@ -99,7 +278,7 @@ async def patch_project(pid,request:Request):
         if k in ['music_db','sfx_db'] and not -60<=float(v)<=6:raise ValueError('音量应在 -60 到 +6 dB 之间')
         if k=='caption_size' and not 18<=int(v)<=100:raise ValueError('字幕字号应在 18 到 100 之间')
         if k=='roots' and (not isinstance(v,list) or len(v)>20):raise ValueError('最多支持 20 个素材目录')
-        if k=='audio_mode' and v not in ['narration','mixed']:raise ValueError('声音模式无效')
+        if k=='audio_mode' and v not in ['narration','mixed'] and not (v=='timeline' and p.get('audio_mode')=='timeline'):raise ValueError('声音模式无效')
     q=copy.deepcopy(p);q.update(body)
     if 'narration' in body and body['narration']!=p.get('narration'):
         duration=probe(body['narration'])['duration'] if body['narration'] else 0
@@ -109,18 +288,15 @@ async def patch_project(pid,request:Request):
 @app.post('/api/projects/{pid}/upload')
 async def upload(pid,kind:str,file:UploadFile=File(...)):
     ensure_idle(pid);p=get_project(pid);filename=Path(file.filename or 'file').name
+    from .cut_safety import require_unlocked
+    require_unlocked(p,*{'narration':('dialogue','captions'),'captions':('captions',),'script':('script',)}.get(kind,()))
     allowed={'script':{'.docx','.txt','.md'},'captions':{'.srt','.vtt'},'narration':AUDIO|VIDEO,'music':AUDIO,'reference':VIDEO,'lut':{'.cube'}}
     if kind not in allowed or Path(filename).suffix.lower() not in allowed[kind]:raise ValueError('该位置不支持这个文件类型')
-    folder=project_dir(pid)/'uploads';folder.mkdir(exist_ok=True);destination=folder/(uid()+'_'+filename)
-    size=0
-    try:
-        with destination.open('wb') as f:
-            while chunk:=await file.read(1024*1024):
-                size+=len(chunk)
-                if size>1024**3:raise ValueError('上传限 1 GB；大文件请直接填写本地路径')
-                f.write(chunk)
-    except Exception:
-        destination.unlink(missing_ok=True);raise
+    from .media_reuse61 import store_upload
+    folder=project_dir(pid)/'uploads'
+    destination,reused=await run_in_threadpool(store_upload,folder,filename,file.file)
+    if reused and kind in ('music','reference','narration') and p.get(kind)==str(destination):
+        return public_project(p)
     snapshot(p,'导入'+kind)
     if kind=='script':p['script']=read_script(destination)
     elif kind=='captions':
@@ -157,6 +333,13 @@ async def jobs(pid,request:Request):
 def start_job(pid,body):
     runtime.ensure_current()
     kind=body.get('kind');get_project(pid)
+    if kind=='picture_check':
+        from . import picture_check
+        if set(body)-{'kind','id','source'}:
+            raise ValueError('画面体检仅接受本工程的素材或导出编号')
+        source,ident=body.get('source'),body.get('id')
+        picture_check.target(get_project(pid),source,ident)
+        return submit(pid,'画面体检',lambda t:picture_check.scan(pid,source,ident,t))
     if kind=='editor_import':
         from .editor_interchange import import_project
         from .agent_api import validate_arguments
@@ -180,7 +363,7 @@ def start_job(pid,body):
         if start>=sum(s['frames'] for s in p['scenes'])/p['fps']:raise ValueError('预览起点超出时间线')
         def preview_work(task):
             if get_project(pid)['revision']!=revision:raise ValueError('工程已变化')
-            if not p.get('production'):production_build.prepare(pid,task,revision)
+            if not p.get('production') and not any(x.get('overlays') for x in p['scenes']):production_build.prepare(pid,task,revision)
             return render_project(pid,task,start,seconds)
         return submit(pid,'准备并预览实际混音',preview_work)
     if kind=='mix_check':
@@ -207,10 +390,15 @@ def start_job(pid,body):
     if kind in ('preview','render'):
         rebuild=body.get('rebuild_bases',False)
         if type(rebuild) is not bool:raise ValueError('重做底片选项必须是布尔值')
+        quality=body.get('quality')
+        if quality is not None and quality not in ('draft','standard','high','master'):raise ValueError('导出画质档位仅支持 draft / standard / high / master')
         start=float(body.get('start',0)) if kind=='preview' else 0
         seconds=float(body.get('seconds',15)) if kind=='preview' else None
         if start<0 or (seconds is not None and not 0<seconds<=600):raise ValueError('预览时间范围无效')
-        return submit(pid,'生成精剪预览' if kind=='preview' else '导出成片',lambda t:render_project(pid,t,start,seconds,rebuild_bases=rebuild))
+        render_options={'rebuild_bases':rebuild}
+        if quality is not None:
+            render_options['quality']=quality
+        return submit(pid,'生成精剪预览' if kind=='preview' else '导出成片',lambda t:render_project(pid,t,start,seconds,**render_options))
     if kind=='narration_compile':
         revision=body.get('expected_revision')
         if isinstance(revision,bool) or not isinstance(revision,int) or revision!=get_project(pid)['revision']:raise ValueError('口播精剪需要最新 expected_revision')
@@ -224,7 +412,12 @@ def start_job(pid,body):
     title,fn=actions[kind];return submit(pid,title,fn)
 
 @app.get('/api/agent/tools')
-def agent_tools():return {'tools':agent_api.TOOLS,'config':agent_api.connection_config(),'profile':editorial.PROFILE}
+def agent_tools(toolset:str='full'):
+    if toolset=='core':
+        from . import agent_v2
+        return {'toolset':'core','tools':agent_v2.CORE_TOOLS,'config':agent_api.connection_config(),'profile':editorial.PROFILE}
+    if toolset!='full':raise ValueError('toolset 仅支持 core 或 full')
+    return {'toolset':'full','tools':agent_api.TOOLS,'config':agent_api.connection_config(),'profile':editorial.PROFILE}
 
 @app.get('/api/projects/{pid}/agent-runs')
 def agent_runs(pid):
@@ -282,7 +475,11 @@ def recipe_file(rid,fid):
 @app.post('/api/agent/call')
 async def agent_call(request:Request):
     body=await request.json()
-    return await run_in_threadpool(agent_api.execute,body.get('name'),body.get('arguments',{}),start_job)
+    name=body.get('name');args=body.get('arguments',{});toolset=body.get('toolset')
+    from . import agent_v2
+    use_v2=(toolset=='core' and name in agent_v2.CORE_TOOL_NAMES) or (toolset!='full' and name in agent_v2.CORE_TOOL_NAMES and name not in {t['name'] for t in agent_api.TOOLS})
+    fn=agent_v2.execute if use_v2 else agent_api.execute
+    return await run_in_threadpool(fn,name,args,start_job)
 
 @app.get('/api/projects/{pid}/editorial')
 def editorial_report(pid):return editorial.quality_report(get_project(pid))
@@ -401,7 +598,12 @@ def restore(pid,version):
     if not re.fullmatch('[a-f0-9]{16}',version):raise ValueError('版本编号无效')
     p=get_project(pid);file=project_dir(pid)/'versions'/f'{version}.json'
     if not file.is_file():raise ValueError('找不到这个版本')
-    snapshot(p,'恢复前自动备份');old=json.loads(file.read_text(encoding='utf8'));old['versions']=p['versions'];old['revision']=p['revision'];old['exports']=p['exports'];save_project(old,allow_visual=True);return public_project(old)
+    from .cut_safety import preserve_locks
+    old=json.loads(file.read_text(encoding='utf8'))
+    preserve_locks(p,old)
+    old['exports']=p['exports']
+    commit_change(p,old,'恢复前自动备份',allow_visual=True)
+    return public_project(old)
 @app.get('/api/projects/{pid}/assets/{aid}/{kind}')
 def asset_file(pid,aid,kind):
     p=get_project(pid);a=next((a for a in p['assets'] if a['id']==aid),None)
@@ -452,6 +654,11 @@ async def provider_save(request:Request):
     store_key(key);set_setting('provider',config);return provider_config()
 @app.post('/api/provider/test')
 def provider_test():return test_provider()
+@app.post('/api/provider/edit-check')
+async def provider_edit_check(request:Request):
+    from . import model_trial
+    runtime.ensure_current()
+    return await run_in_threadpool(model_trial.run,await request.json())
 @app.get('/api/concat')
 def concat_status():return concat_bridge.status()
 @app.put('/api/concat')

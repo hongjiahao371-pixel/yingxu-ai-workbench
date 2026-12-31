@@ -1,0 +1,489 @@
+{
+  "fps": 29.97002997002997,
+  "min_frames": 15,
+  "max_shots": 6,
+  "units": [
+    {
+      "id": 3,
+      "name": "三张显卡",
+      "frames": 192,
+      "cues": [
+        [
+          0,
+          55,
+          "我的显卡倒是不少"
+        ],
+        [
+          55,
+          92,
+          "3080 12G"
+        ],
+        [
+          92,
+          137,
+          "4070 Ti 12G"
+        ],
+        [
+          137,
+          192,
+          "4090 24G"
+        ]
+      ],
+      "needs": [],
+      "events": [
+        [
+          "V001",
+          3.54,
+          55,
+          "3080"
+        ],
+        [
+          "V001",
+          8.56,
+          92,
+          "4070 Ti"
+        ],
+        [
+          "V001",
+          12.62,
+          137,
+          "4090"
+        ]
+      ],
+      "recall": true,
+      "recorded_events": true,
+      "visual_timing": true,
+      "story": [
+        {
+          "cue": 0,
+          "roles": [
+            "hardware"
+          ]
+        },
+        {
+          "cue": 1,
+          "roles": [
+            "contact"
+          ]
+        },
+        {
+          "cue": 2,
+          "roles": [
+            "contact"
+          ]
+        },
+        {
+          "cue": 3,
+          "roles": [
+            "contact"
+          ]
+        }
+      ],
+      "alternates": [
+        "V001",
+        "V002"
+      ],
+      "action_windows": [
+        {
+          "asset": "V001",
+          "at": 3.54,
+          "enter": 3.036367,
+          "clear": 4.521183
+        },
+        {
+          "asset": "V001",
+          "at": 8.56,
+          "enter": 7.574233,
+          "clear": 9.009
+        },
+        {
+          "asset": "V001",
+          "at": 12.62,
+          "enter": 11.728383,
+          "clear": 13.129783
+        }
+      ],
+      "emotion": [
+        {
+          "type": "space",
+          "range": [
+            55,
+            148
+          ],
+          "text": "实拍落桌声"
+        }
+      ],
+      "motion_slack": 2
+    },
+    {
+      "id": 6,
+      "name": "飞书通知",
+      "frames": 173,
+      "cues": [
+        [
+          0,
+          54,
+          "另外也接入了飞书"
+        ],
+        [
+          54,
+          123,
+          "每天定时推送饮水识别状态"
+        ],
+        [
+          123,
+          173,
+          "就不用每天打开面板"
+        ]
+      ],
+      "needs": [
+        {
+          "text": "小屏能否直接读清真实报告正文",
+          "range": [
+            54,
+            140
+          ],
+          "assets": [
+            "P048"
+          ],
+          "min": 45
+        }
+      ],
+      "beats": [
+        {
+          "range": [
+            54,
+            123
+          ],
+          "assets": [
+            "P048"
+          ],
+          "min": 50,
+          "text": "每天定时推送",
+          "visual_check": []
+        }
+      ],
+      "sound_intent": [
+        {
+          "text": "消息正文出现时",
+          "type": "cue",
+          "range": [
+            49,
+            70
+          ],
+          "sounds": [
+            "chime",
+            "tap"
+          ]
+        }
+      ],
+      "recall": true,
+      "visual_timing": true,
+      "story": [
+        {
+          "cue": 0,
+          "roles": [
+            "notification"
+          ]
+        },
+        {
+          "cue": 1,
+          "roles": [
+            "message"
+          ]
+        },
+        {
+          "cue": 2,
+          "roles": [
+            "panel",
+            "message",
+            "phone"
+          ]
+        }
+      ],
+      "alternates": [
+        "V047",
+        "V048",
+        "P048"
+      ],
+      "emotion": [
+        {
+          "type": "cue",
+          "range": [
+            49,
+            70
+          ],
+          "text": "消息出现"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "frames": 60,
+      "name": "场景回看",
+      "cues": [
+        [
+          0,
+          60,
+          "近景"
+        ]
+      ],
+      "story": [
+        {
+          "cue": 0,
+          "roles": [
+            "surface"
+          ]
+        }
+      ],
+      "needs": []
+    }
+  ],
+  "assets": {
+    "V001": {
+      "start": 0,
+      "end": 17,
+      "preview_ok": true,
+      "windows": [
+        {
+          "start": 12.25,
+          "end": 14.75,
+          "quality": 92,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 8.5,
+          "end": 11.0,
+          "quality": 89,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 6.5,
+          "end": 9.0,
+          "quality": 84,
+          "reason": "细节中等，有变化"
+        }
+      ],
+      "visual": {
+        "samples": 136,
+        "step": 0.1168,
+        "activity": [
+          [
+            3.136,
+            3.887
+          ],
+          [
+            4.254,
+            4.638
+          ],
+          [
+            7.641,
+            8.508
+          ],
+          [
+            8.759,
+            9.126
+          ],
+          [
+            11.762,
+            12.629
+          ],
+          [
+            12.88,
+            13.263
+          ]
+        ],
+        "edge": [],
+        "soft": [
+          [
+            0.0,
+            3.754
+          ]
+        ]
+      },
+      "roles": [
+        "hardware",
+        "contact"
+      ]
+    },
+    "V002": {
+      "start": 0,
+      "end": 23,
+      "preview_ok": true,
+      "windows": [
+        {
+          "start": 15.75,
+          "end": 18.25,
+          "quality": 96,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 1.0,
+          "end": 3.5,
+          "quality": 95,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 8.25,
+          "end": 10.75,
+          "quality": 95,
+          "reason": "细节较好，有变化"
+        }
+      ],
+      "visual": {
+        "samples": 92,
+        "step": 0.2502,
+        "activity": [],
+        "edge": [],
+        "soft": []
+      },
+      "roles": [
+        "hardware",
+        "display"
+      ]
+    },
+    "V014": {
+      "start": 0,
+      "end": 23,
+      "preview_ok": true,
+      "moments": [
+        [
+          0,
+          22,
+          "俯拍水面与水柱"
+        ]
+      ],
+      "windows": [
+        {
+          "start": 0.25,
+          "end": 2.75,
+          "quality": 97,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 20.25,
+          "end": 22.75,
+          "quality": 96,
+          "reason": "细节较好，有变化"
+        },
+        {
+          "start": 10.25,
+          "end": 12.75,
+          "quality": 96,
+          "reason": "细节较好，有变化"
+        }
+      ],
+      "visual": {
+        "samples": 92,
+        "step": 0.2502,
+        "activity": [],
+        "edge": [],
+        "soft": []
+      },
+      "roles": [
+        "bowl",
+        "surface"
+      ]
+    },
+    "V047": {
+      "start": 1,
+      "end": 10,
+      "preview_ok": false,
+      "windows": [
+        {
+          "start": 1,
+          "end": 3.5,
+          "quality": 77,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 7.5,
+          "end": 10,
+          "quality": 75,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 4.0,
+          "end": 6.5,
+          "quality": 77,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        }
+      ],
+      "visual": {
+        "samples": 36,
+        "step": 0.2503,
+        "activity": [],
+        "edge": [],
+        "soft": [
+          [
+            1.001,
+            10
+          ]
+        ]
+      },
+      "roles": [
+        "list",
+        "evidence",
+        "panel"
+      ],
+      "screen": true
+    },
+    "V048": {
+      "start": 1,
+      "end": 12,
+      "preview_ok": false,
+      "windows": [
+        {
+          "start": 1.25,
+          "end": 3.75,
+          "quality": 75,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 9.5,
+          "end": 12,
+          "quality": 75,
+          "reason": "细节较好，近静止，极暗或极亮占比较高"
+        },
+        {
+          "start": 5.0,
+          "end": 7.5,
+          "quality": 74,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        }
+      ],
+      "visual": {
+        "samples": 44,
+        "step": 0.2502,
+        "activity": [],
+        "edge": [],
+        "soft": [
+          [
+            1.001,
+            12
+          ]
+        ]
+      },
+      "roles": [
+        "notification",
+        "evidence",
+        "phone"
+      ],
+      "screen": true
+    },
+    "P048": {
+      "start": 0,
+      "end": 0,
+      "still": true,
+      "preview_ok": false,
+      "roles": [
+        "message",
+        "notification",
+        "evidence"
+      ],
+      "screen": true,
+      "reading": true
+    }
+  },
+  "edition": 34
+}

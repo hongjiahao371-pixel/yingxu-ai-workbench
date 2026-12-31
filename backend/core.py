@@ -41,15 +41,20 @@ def init():
         c.execute('CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,updated TEXT,data TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project_id TEXT,kind TEXT,status TEXT,progress REAL,message TEXT,created TEXT,updated TEXT,result TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,job_id TEXT,time TEXT,message TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS layer_edits(project_id TEXT PRIMARY KEY,data TEXT NOT NULL)')
         c.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)')
         c.execute("UPDATE jobs SET status='interrupted',message='程序已重启，可重新运行任务',updated=? WHERE status IN ('running','queued')",(now(),))
-def save_project(p,allow_visual=False):
+def save_project(p,allow_visual=False,*,manual_locks=False):
     p['updated']=now()
     with LOCK,connect() as c:
         old=c.execute('SELECT data FROM projects WHERE id=?',(p['id'],)).fetchone()
-        if old and not allow_visual:
-            from .visual_editor import guard
-            guard(json.loads(old['data']),p)
+        if old:
+            from . import cut_safety
+            stored=json.loads(old['data'])
+            cut_safety.guard(stored,p,manual=manual_locks)
+            if not allow_visual:
+                from .visual_editor import guard
+                guard(stored,p)
         c.execute('INSERT OR REPLACE INTO projects VALUES(?,?,?,?)',(p['id'],p['name'],p['updated'],dump(p)))
     return p
 def get_project(pid):
@@ -63,7 +68,7 @@ def project_dir(pid):
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}',pid):raise ValueError('项目编号无效')
     p=DATA/'projects'/pid;p.mkdir(parents=True,exist_ok=True);return p
 def create_project(name,**extra):
-    p={'id':uid(),'name':name.strip() or '未命名项目','created':now(),'updated':now(),'status':'待导入','script':'','instructions':'','roots':[],'narration':'','music':'','lut_folder':'','reference':'','assets':[],'captions':[],'scenes':[],'fps':30,'width':1920,'height':1080,'voice_duration':0,'audio_mode':'narration','mix_path':'','music_db':-25,'sfx_db':-16,'notes':[],'chat':[],'exports':[],'versions':[],'caption_size':48,'auto_sfx':True,'style':'数码评测 · 清爽动效','revision':0}
+    p={'id':uid(),'name':name.strip() or '未命名项目','created':now(),'updated':now(),'status':'待导入','script':'','instructions':'','roots':[],'narration':'','music':'','lut_folder':'','reference':'','assets':[],'captions':[],'scenes':[],'fps':30,'width':1920,'height':1080,'fit_mode':'contain','voice_duration':0,'audio_mode':'narration','mix_path':'','music_db':-25,'sfx_db':-16,'notes':[],'chat':[],'exports':[],'versions':[],'caption_size':48,'auto_sfx':True,'style':'数码评测 · 清爽动效','revision':0}
     p.update(extra);return save_project(p)
 def snapshot(p,reason):
     version=uid();saved=copy.deepcopy(p)
@@ -72,16 +77,18 @@ def snapshot(p,reason):
     p['revision']=p.get('revision',0)+1
     return version
 
-def commit_change(before,after,reason,allow_visual=False):
+def commit_change(before,after,reason,allow_visual=False,*,manual_locks=False):
     with LOCK:
         current=get_project(before['id'])
         if current.get('revision',0)!=before.get('revision',0):raise ValueError('工程已被其他操作更新，请刷新后重试')
+        from . import cut_safety
+        cut_safety.guard(current,after,manual=manual_locks)
         if not allow_visual:
             from .visual_editor import guard
             guard(current,after)
         snapshot(before,reason)
         after['versions']=before['versions'];after['revision']=before['revision']
-        return save_project(after,allow_visual=allow_visual)
+        return save_project(after,allow_visual=allow_visual,manual_locks=manual_locks)
 def setting(key,default=None):
     with connect() as c:r=c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
     return json.loads(r['value']) if r else default
@@ -154,7 +161,7 @@ class Task:
         self.check()
         with LOCK,connect() as c:c.execute('UPDATE jobs SET progress=?,message=?,updated=? WHERE id=?',(max(0,min(100,progress)),message,now(),self.id))
         event(self.pid,message,self.id)
-TASKS={};PROJECT_TASKS={};TASK_LOCK=threading.Lock()
+TASKS={};PROJECT_TASKS={};TASK_LOCK=threading.RLock()  # A new draft may enqueue its own render under the edit lock.
 def job_list(pid=None):
     with connect() as c:
         rows=c.execute('SELECT * FROM jobs WHERE project_id=? ORDER BY created DESC LIMIT 30',(pid,)).fetchall() if pid else c.execute('SELECT * FROM jobs ORDER BY created DESC LIMIT 30').fetchall()

@@ -1,7 +1,8 @@
 """Verified portable snapshots and OTIO source handoff. Never overwrites a project."""
-import copy,json,os,re,shutil
+import copy,json,os,re,shutil,threading
 from pathlib import Path
 from . import core,production as pr
+from . import media_reuse61 as reuse
 
 SCHEMA='yingxu-portable-1'
 DROP={'exports','versions','chat','notes','storyboard','sound_design_draft','reference_analysis','reference_profile','reference_deep','reference_audio','audio_semantics','progress','evaluation_trial'}
@@ -60,21 +61,92 @@ def manifest(p,task=None):
         files.append({'source':value,'name':path.name,'size':path.stat().st_size,'sha256':sha,'fingerprint':core.fingerprint(path),'relative':'media/'+sha+path.suffix.lower()})
     return {'schema':SCHEMA,'created':core.now(),'source_revision':p['revision'],'project':q,'files':files,'source_reviews':reviews}
 
+_package_lock = threading.Lock()
+
+
+def _matching_package(root, data, files, task):
+    """Only an intact portable copy qualifies. No fallback to live originals."""
+    for folder in root.iterdir():
+        task.check()
+        if not re.fullmatch(r'[0-9a-f]{16}',folder.name):
+            continue
+        try:
+            if not folder.is_dir() or reuse._redirect(folder):
+                continue
+            manifest_path=folder/'project.yingxu.json'
+            if reuse._redirect(manifest_path) or manifest_path.stat().st_size>100*1024**2:
+                continue
+            candidate=json.loads(manifest_path.read_text('utf8'))
+            if not isinstance(candidate,dict) or candidate!={**data,'created':candidate.get('created')}:
+                continue
+            if not (folder/'说明.txt').is_file():
+                continue
+            if data['includes_media']:
+                if files and reuse._redirect(folder/'media'):
+                    continue
+                for f in files:
+                    task.check()
+                    path=folder/f['relative']
+                    if (reuse._redirect(path) or not path.is_file() or path.stat().st_size!=f['size']
+                            or reuse.digest(path)!=f['sha256']):
+                        break
+                else:
+                    return folder
+            else:
+                return folder
+        except (OSError,ValueError,RecursionError):
+            continue
+
+
 def package(pid,task,revision,include_media=True):
     p=core.get_project(pid)
     if p['revision']!=revision:raise ValueError('工程版本已变化')
-    data=manifest(p,task);folder=core.project_dir(pid)/'packages'/core.uid();folder.mkdir(parents=True)
-    for i,f in enumerate(data['files']):
+    data=manifest(p,task)
+    data['includes_media']=include_media
+    root=core.project_dir(pid)/'packages'
+    root.mkdir(exist_ok=True)
+    if reuse._redirect(root):raise ValueError('工程包目录不能是重定向路径')
+    files=list({f['relative']:f for f in data['files']}.values())
+    logical=sum(f['size'] for f in data['files'])
+    unique=sum(f['size'] for f in files)
+
+    def check_current():
         task.check()
-        if include_media:
-            dst=folder/f['relative'];dst.parent.mkdir(exist_ok=True)
-            if not dst.exists():shutil.copy2(f['source'],dst)
-            if pr.sha(dst)!=f['sha256']:raise ValueError('素材复制校验失败')
-        task.update(55+40*(i+1)/max(1,len(data['files'])),'整理可迁移工程')
-    if core.get_project(pid)['revision']!=revision:raise ValueError('打包期间工程版本变化，未完成打包')
-    data['includes_media']=include_media;core.write_json(folder/'project.yingxu.json',data)
-    (folder/'说明.txt').write_text('在工作台「工程与验收」填写本目录并检查迁移。只在副本导入，不覆盖原工程。\n完整包可整体移动；仅清单包需指定新的素材搜索目录，按 SHA-256 校验。\n复查记录和导出不自动视为已通过。\n',encoding='utf8')
-    return {'folder':str(folder),'files':len(data['files']),'bytes':sum(f['size'] for f in data['files']),'includes_media':include_media,'revision':revision}
+        if core.get_project(pid)['revision']!=revision:raise ValueError('打包期间工程版本变化，未完成打包')
+        if any(core.fingerprint(f['source'])!=f['fingerprint'] for f in data['files']):
+            raise ValueError('打包期间素材变化，未完成打包')
+
+    def result(folder, reused):
+        written=0 if reused or not include_media else unique
+        return {'folder':str(folder),'files':len(data['files']),'bytes':logical,'includes_media':include_media,
+                'revision':revision,'reused':reused,'unique_files':len(files),'written_bytes':written,
+                'reused_bytes':logical-written if include_media else 0}
+
+    with _package_lock:
+        prior=_matching_package(root,data,files,task)
+        if prior:
+            check_current()
+            return result(prior,True)
+        # Publish once the whole transaction succeeds. A cancelled job leaves
+        # neither a partial package nor a duplicate of the media already read.
+        with reuse.staging(root,'生成迁移包') as td:
+            draft=Path(td)/'package'
+            draft.mkdir()
+            if include_media:
+                (draft/'media').mkdir()
+                for i,f in enumerate(files):
+                    task.check()
+                    dst=draft/f['relative']
+                    shutil.copy2(f['source'],dst)
+                    if reuse.digest(dst)!=f['sha256']:raise ValueError('素材复制校验失败')
+                    task.update(55+40*(i+1)/len(files),'整理可迁移工程')
+            core.write_json(draft/'project.yingxu.json',data)
+            (draft/'说明.txt').write_text('在工作台「工程与验收」填写本目录并检查迁移。只在副本导入，不覆盖原工程。\n完整包可整体移动，仅清单包需指定新的素材搜索目录，按 SHA-256 校验。\n复查记录和导出不自动视为已通过。\n',encoding='utf8')
+            check_current()
+            folder=root/core.uid()
+            if os.path.lexists(folder):raise FileExistsError(folder)
+            draft.rename(folder)
+            return result(folder,False)
 
 def read_package(folder):
     root=Path(folder).resolve();path=root/'project.yingxu.json'

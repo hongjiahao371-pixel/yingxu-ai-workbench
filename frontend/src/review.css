@@ -1,0 +1,54 @@
+.rv-display{display:grid;position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto}
+.rv-display .pc-stage,.rv-over{grid-area:2 / 1}
+.rv-display.split .pc-stage{width:50%;height:clamp(180px,20vw,420px)}
+.rv-display .pc-stage{isolation:isolate}
+.rv-plane{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
+.rv-plane.drawing{cursor:crosshair;pointer-events:auto;touch-action:none}
+.rv-box{position:absolute;border:2px solid #ffba65;box-shadow:0 0 0 1px #21150b8a,0 0 0 2600px #0002,inset 0 0 0 1px #21150b75;border-radius:3px;pointer-events:none}
+.rv-over{position:relative;overflow:hidden;pointer-events:none;user-select:none;z-index:1}
+.rv-b,.rv-b video,.rv-unavailable{position:absolute;inset:0;width:100%;height:100%;background:#06080a;object-fit:contain}
+.rv-b{clip-path:inset(0 0 0 var(--wipe))}
+.split .rv-b{left:50%;width:50%;clip-path:none}
+.rv-unavailable{display:grid;place-items:center;color:var(--pc-text);font-size:12px}
+.rv-a-tag,.rv-b-tag{position:absolute;top:10px;left:10px;padding:5px 9px;border-radius:5px;background:#111920dc;color:var(--pc-accent);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.rv-b-tag{left:auto;right:10px;color:#d4e7fe}
+.rv-divider{position:absolute;inset:0 auto 0 var(--wipe);width:2px;background:#d1f9a2;box-shadow:0 0 6px #0009;transform:translateX(-50%)}
+.rv-divider svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--pc-accent);color:#162116;padding:3px;border-radius:50%}
+.rv-over input[type=range]{pointer-events:auto;position:absolute;margin:0;top:calc(50% - 22px);left:-10px;width:calc(100% + 20px);height:44px;cursor:ew-resize;opacity:0}
+.rv-over:focus-within .rv-divider svg{outline:2px solid white;outline-offset:2px}
+.rv-refbar,.rv-align{padding:8px 13px;background:#151a1f;min-width:0}
+.rv-refbar{grid-area:1 / 1;border-bottom:1px solid var(--pc-line)}
+.rv-refbar b{color:#afcded}
+.rv-refbar select{width:150px;flex:1 1 auto;min-width:95px;padding:7px;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.rv-align{grid-area:3 / 1;border-bottom:1px solid var(--pc-line);gap:5px}
+.rv-align label,.rv-align small,.rv-form span,.rv-save small{font-size:11px;color:var(--pc-text)}
+.rv-align small{flex:1 1 160px;margin-left:6px;line-height:1.55}
+.rv-align .pc-tool{border-color:#34404a}
+.rv-align input{width:72px;padding:5px;font-size:12px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.rv-align input::-webkit-inner-spin-button{appearance:none}
+.rv-link{background:none;color:var(--pc-accent);font-size:11px;padding:5px}
+.rv-link:disabled{color:#87909b}
+.rv-link:not(:disabled):hover{text-decoration:underline}
+.rv-form{padding:10px 15px 13px;background:#171c21;border-top:1px solid var(--pc-line)}
+.rv-form fieldset{margin:0;padding:0;border:none;min-width:0}
+.rv-form strong{color:var(--pc-accent);font-size:13px}
+.rv-form .pc-line:first-child .pc-tool{margin-left:auto}
+.rv-fields{display:grid;align-items:start;grid-template-columns:82px minmax(0,1fr) 82px;gap:8px;margin:8px 0}
+.rv-fields select,.rv-fields textarea{font-size:12px;padding:8px 7px;line-height:1.6;width:100%;min-width:0}
+.rv-fields textarea{min-height:54px;resize:vertical}
+.rv-end svg{color:var(--pc-text)}
+.rv-end .button{margin-left:auto}
+.rv-end .primary svg{color:inherit}
+.rv-end .rv-danger{color:#ff9b97}
+.rv-save{display:flex;align-items:center;justify-content:space-between;padding-top:6px}
+.pc-list b svg{vertical-align:-2px;color:#9fc9f6;margin-right:3px}
+.pc-list small[data-mark=done]{color:#95cfeb}
+.pc-seek i.manual{width:3px;background:#89caff;opacity:1}
+.pc-detail p{white-space:pre-wrap}
+.rv-divider-tools{width:1px;height:18px;background:var(--pc-line);margin:0 2px}
+.pc-controls .rv-add,.pc-controls .rv-toggle[aria-pressed=true]{color:var(--pc-accent);background:#273323;border-color:#435637}
+.pc-controls .button.small{padding:6px 9px}
+.pc-controls .button.small:hover:not(:disabled){border-color:#819478}
+.pc-controls .rv-toggle svg,.pc-controls .rv-add svg{flex-shrink:0}
+@media(max-width:1200px){.pc-controls{gap:4px}.rv-divider-tools{display:none}.pc-controls .button.small{padding:6px}}
+@media(max-width:620px){.rv-fields{grid-template-columns:1fr 1fr}.rv-fields textarea{grid-column:1/-1;grid-row:1}.rv-display.split .pc-stage{height:150px}.rv-refbar{gap:4px}.rv-refbar select{flex-basis:60px}.pc-controls{gap:3px}}

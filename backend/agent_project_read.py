@@ -6,7 +6,7 @@ PAGE_CHARS=14000
 def summary(p):
     keys=('id','name','revision','status','width','height','fps','editing_profile',
           'audio_mode','narration','music','reference','music_db','sfx_db','auto_sfx',
-          'caption_size','voice_duration','mix_path','created','updated')
+          'caption_size','caption_style','cut_locks','voice_duration','mix_path','created','updated')
     out={k:p[k] for k in keys if k in p}
     out['project_id']=p['id']
     out['counts']={k:len(p.get(k) or []) for k in ('assets','scenes','captions','voice_takes','listening','versions','exports')}
@@ -23,6 +23,7 @@ def summary(p):
     out['latest_exports']=[{k:x.get(k) for k in ('id','revision','kind','duration','path')} for x in p.get('exports',[])[-3:]]
     out['details']={
         'script':'project_read(section=script) 按行读取完整文稿',
+        'cut_review':'project_read(section=cut_review) 定位稿件、字幕和标注疑点，需回听确认。遵守 cut_locks，不自行解锁。',
         'scenes':'project_read(section=scene_overview,query=关键词或真实ID) 查索引；scenes(offset=index,limit=1)取全字段',
         'captions':'project_read(section=caption_overview) 逐页检查显示字幕，每批核对后立即保存；captions(offset=index,limit=1)仅在需要逐字证据时读取',
         'narration':'narration_read(summary/transcript_overview/draft_overview/mapping) 分页读原音、选段和时间映射',

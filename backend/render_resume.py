@@ -19,6 +19,7 @@ def key(plan,scene,lo,hi,base_hash):
         'base_sha256':base_hash,'scene_count':len(plan['scenes']),
         'captions':captions,'suppression':suppression,
         'style':plan.get('label_style'),'caption_size':plan.get('caption_size',42),
+        'caption_style':plan.get('caption_style') if captions else None,
         'dependencies':[d for d in plan['dependencies'] if d['path']!=plan.get('audio')],
         'encoding':render_engine.profile()})
 

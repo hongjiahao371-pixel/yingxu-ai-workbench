@@ -1,0 +1,160 @@
+.top-actions .ds-open{color:#cdd4dc;border-color:#383f48;background:#1c2128}
+.ds-panel{
+  --ds-muted:#a3afbd;--ds-edge:#343d47;
+  width:min(680px,calc(100vw - 32px));max-width:none;
+  padding:22px 24px;max-height:92dvh;
+  background:#191e24;color:#edf1f5;
+  border:1px solid #414b56;border-radius:15px;
+  box-shadow:0 18px 96px #000b;
+  font-variant-numeric:tabular-nums;overscroll-behavior:contain;
+}
+.ds-panel::backdrop{background:#07090dcc;backdrop-filter:blur(4px)}
+.ds-panel p,.ds-panel footer code{font-size:12px;line-height:1.65;color:var(--ds-muted)}
+.ds-panel h2,.ds-panel h3,.ds-panel h4{margin:0;font-weight:600}
+.ds-panel h2{font-size:18px}
+.ds-panel h3{font-size:15px}
+.ds-panel h4{font-size:13px}
+.ds-panel header,.ds-heading,.ds-clean,.ds-snapshot-title,
+.ds-snapshot-title span,.ds-usage dt,.ds-buttons,.ds-task,.ds-loading{
+  display:flex;align-items:center;gap:8px
+}
+.ds-panel header{margin-bottom:18px}
+.ds-symbol{
+  display:grid;place-items:center;width:40px;height:40px;flex:none;
+  color:var(--green);background:#2a3526;border-radius:11px
+}
+.ds-title{flex:1;min-width:0;margin-left:4px}
+.ds-title p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-heading,.ds-clean{justify-content:space-between}
+.ds-heading>span{font-size:12px;color:var(--ds-muted)}
+.ds-usage{
+  border:1px solid var(--ds-edge);padding:17px 18px 13px;
+  border-radius:11px;background:#12171d
+}
+.ds-usage h3{font-size:13px;font-weight:500}
+.ds-usage>strong{display:block;font-size:26px;line-height:1.5;font-weight:600}
+.ds-bar{height:7px;margin-top:8px;background:#33402c;border-radius:8px;overflow:hidden}
+.ds-bar>i{display:block;height:100%;background:#a4c6f1;border-radius:inherit;transition:width .35s}
+.ds-usage dl{
+  display:grid;grid-template-columns:repeat(3,1fr);
+  gap:14px;margin:16px 0
+}
+.ds-usage dl>div+div{padding-left:16px;border-left:1px solid var(--ds-edge)}
+.ds-usage dt{color:#c5d0dc;font-size:12px;gap:6px}
+.ds-usage dt svg{color:#9cb0c7}
+.ds-usage dd{margin:4px 0 0;font-size:16px;font-weight:500}
+.ds-usage dd+dd{font-size:11px;color:var(--ds-muted);font-weight:400}
+.ds-clean{border-top:1px solid var(--ds-edge);padding-top:12px}
+.ds-panel button:disabled{opacity:.52}
+.ds-manage{margin:20px 0 10px}
+.ds-manage p{margin-top:4px}
+.ds-entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ds-snapshot{
+  border:1px solid var(--ds-edge);border-radius:10px;
+  background:#20262e;padding:14px
+}
+.ds-snapshot-title{gap:7px;margin-bottom:10px}
+.ds-snapshot-title>svg{color:#b9c4d2}
+.ds-snapshot-title span{font-size:11px;gap:3px;margin-left:auto}
+.ds-snapshot .ds-date{color:#dae1ea;font-size:13px}
+.ds-entry{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-ok,.ds-task.done{color:var(--green)}
+.ds-empty{background:transparent;border-style:dashed;color:#c0c8d4}
+.ds-warning,.ds-task.ds-confirm,.ds-panel p.ds-warning{color:#f1c58d}
+.ds-panel p.ds-warning{margin-bottom:10px}
+.ds-buttons{margin-top:12px;gap:7px;flex-wrap:wrap}
+.ds-panel footer{padding-top:14px}
+.ds-panel footer code{
+  display:block;margin-top:2px;font-size:11px;overflow-wrap:anywhere;color:#99a8bb;
+  font-family:Consolas,"Microsoft YaHei",monospace
+}
+.ds-panel footer b{font-weight:500;color:#e0e7f1}
+.ds-task{
+  padding:11px 12px;flex-wrap:wrap;
+  margin-top:12px;background:#141920;border-radius:8px;
+  font-size:12px;line-height:1.6;color:#a4c6f1
+}
+.ds-task.error{color:#ffaca2;margin:0 0 14px}
+.ds-entries+.ds-task.error{margin:12px 0 0}
+.ds-task div{flex:1;min-width:min(200px,100%);overflow-wrap:anywhere}
+.ds-task strong{font-weight:500}
+.ds-task progress{display:block;height:6px;width:100%;margin-top:5px;accent-color:var(--green)}
+.ds-panel .ds-loading{margin:36px 0;justify-content:center}
+.ds-spin{animation:rotate 1s linear infinite}
+@media(prefers-reduced-motion:reduce){.ds-spin{animation:none}.ds-bar>i{transition:none}}
+@media(max-width:850px){.ds-open span{display:none}.top-actions .ds-open{padding:6px}}
+@media(max-width:620px){
+  .ds-panel{padding:16px}
+  .ds-entries,.ds-usage dl{grid-template-columns:1fr}
+  .ds-usage{padding:12px}
+  .ds-usage dl>div{display:grid;grid-template-columns:auto 1fr;gap:3px}
+  .ds-usage dl>div+div{padding:0;border:0}
+  .ds-usage dd{text-align:right;margin:0;font-size:13px}
+  .ds-usage dd+dd{grid-column:1/-1}
+  .ds-heading{flex-wrap:wrap}
+  .ds-clean,.ds-manage{align-items:flex-start}
+  .ds-snapshot{padding:12px}
+}
+
+/* File cleanup lives in the same modal. Keep the action and selection summary
+   in sight while browsing long, paginated file lists. */
+.ds-panel button.ds-clean-open{padding:8px 12px;min-height:32px}
+.ds-cleaning[open]{display:flex;flex-direction:column;max-height:92dvh}
+.ds-cleaning header{flex:none;margin-bottom:13px}
+.ds-cleaning header>.icon-button:first-child{background:#262e37;color:#e4e8ef}
+.ds-cleaning .dc-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 4px 0 1px}
+.dc-body>.ds-task{margin:0 0 10px}
+.dc-body>.ds-task.error{margin:0}
+.dc-headline,.dc-actions,.dc-buttons,.dc-row,.dc-expand,.dc-file,.dc-pages{display:flex;align-items:center;gap:10px}
+.dc-headline,.dc-actions{justify-content:space-between}
+.dc-headline{padding:13px 16px;border-radius:10px;background:#12171d;border:1px solid var(--ds-edge)}
+.dc-headline strong{display:block;font-size:25px;color:var(--green);font-weight:600;white-space:nowrap}
+.dc-headline>p{text-align:right}
+.dc-protected,.dc-warning{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.65}
+.dc-protected{margin:14px 0;color:#d5deeb}
+.dc-protected svg,.dc-warning svg{color:#b7de81;margin-top:2px;flex-shrink:0}
+.dc-warning{background:#352520;color:#ffc2a6;padding:12px 14px;border:1px solid #704735;border-radius:9px;margin:2px 0 12px}
+.dc-warning svg,.ds-panel .dc-warning p{color:#f3b397}
+.dc-warning strong{font-weight:600;font-size:14px}
+.dc-group{background:#1f262e;border:1px solid var(--ds-edge);border-radius:9px;overflow:hidden;margin-bottom:8px}
+.dc-group:last-child{margin-bottom:0}
+.dc-row{padding:0 10px 0 14px;gap:9px}
+.ds-cleaning input[type=checkbox]{flex:none;cursor:pointer;accent-color:var(--green);margin:0;width:15px;height:15px;padding:0}
+.ds-cleaning input[type=checkbox]:disabled{cursor:default;opacity:.4}
+.ds-cleaning input[type=checkbox]:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.dc-expand{flex:1;min-width:0;text-align:left;padding:11px 4px;border-radius:6px;outline-offset:-3px}
+.dc-expand b{font-size:12px;font-weight:600;white-space:nowrap}
+.dc-expand svg{flex:none;color:#a4b0bf}
+.dc-expand[aria-expanded=true] svg{transform:rotate(180deg)}
+.dc-row:has(.dc-expand:enabled:hover){background:#252e37}
+.dc-category{flex:1;min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.dc-category strong{font-weight:600;margin-right:9px}
+.dc-category small{color:#b1bfd2;white-space:nowrap;display:inline-block}
+.dc-category>span{display:block;font-size:12px;color:var(--ds-muted)}
+.dc-files{background:#131920;border-top:1px solid var(--ds-edge)}
+.dc-file{padding:9px 14px;line-height:1.55;color:#cfd7e1}
+.dc-file:has(input){cursor:pointer}
+.dc-file:hover{background:#1b242d}
+.dc-file+.dc-file,.dc-pages{border-top:1px solid #252e38}
+.dc-file span{font-size:12px;overflow-wrap:anywhere;flex:1}
+.dc-file em{font-style:normal;font-size:11px;color:#accef9;margin-left:7px;white-space:nowrap}
+.dc-file small{color:#a5b1c0;font-variant-numeric:tabular-nums}
+.dc-pages{justify-content:center;color:#b9c5d4;font-size:12px;padding:4px}
+.dc-actions{border-top:1px solid var(--ds-edge);padding-top:13px;margin-top:14px;flex:none}
+.dc-actions strong{font-weight:600}
+.dc-actions .button.dc-danger{background:#ffac9d;color:#381711;font-weight:650;border-color:#ffac9d}
+.dc-actions .button.dc-danger:enabled:hover{background:#ffc0b4}
+.dc-note,.dc-zero{margin-bottom:10px;overflow-wrap:anywhere}
+@media(max-width:520px){
+ .ds-panel header{gap:5px}
+ .ds-panel header .ds-symbol{display:none}
+ .ds-panel header .ds-title{margin-left:0}
+ .ds-panel header h2{font-size:15px}
+ .ds-panel button.ds-clean-open{padding:7px 9px}
+ .dc-row,.dc-file{padding-left:10px;padding-right:8px;gap:5px}
+ .dc-expand{gap:6px}
+ .dc-actions{flex-wrap:wrap}
+ .dc-buttons{margin-left:auto}
+ .dc-category small{white-space:normal}
+ .dc-headline strong{font-size:19px}
+}

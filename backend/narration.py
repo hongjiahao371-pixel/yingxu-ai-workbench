@@ -240,6 +240,8 @@ def save_plan(args):
         core.ensure_idle(pid);p=core.get_project(pid)
         if p['revision']!=args['expected_revision']:raise ValueError('工程版本冲突，请重新读取')
         if p.get('production'):raise ValueError('先 production_release 返回源时间线，再修改口播')
+        from .cut_safety import require_unlocked
+        require_unlocked(p,'dialogue')
         plan=build_plan(p,args);plan['id']=digest(plan)[:24]
         if args.get('dry_run'):return {'dry_run':True,'revision':p['revision'],'plan':plan}
         q=copy.deepcopy(p);q['narration_draft']=plan;core.commit_change(p,q,'保存口播精剪选段')
@@ -271,6 +273,8 @@ def patch_plan(args):
         core.ensure_idle(pid);p=core.get_project(pid)
         if p['revision']!=args['expected_revision']:raise ValueError('工程版本冲突，请重新读取')
         if p.get('production'):raise ValueError('先 production_release 返回源时间线，再修改口播')
+        from .cut_safety import require_unlocked
+        require_unlocked(p,'dialogue')
         draft=p.get('narration_draft')
         if draft and not draft_current(p,draft):raise ValueError('原始口播或字幕已变化，不能续接旧草案；请用 narration_plan 重新建立选段')
         takes=copy.deepcopy((draft or {}).get('takes',[]))
@@ -384,6 +388,8 @@ def audition(args):
 def compile_voice(pid,task,revision):
     p=core.get_project(pid)
     if p['revision']!=revision:raise ValueError('工程版本冲突，未开始裁切')
+    from .cut_safety import require_unlocked
+    require_unlocked(p,'dialogue','captions')
     draft=p.get('narration_draft')
     if not draft:raise ValueError('请先保存口播精剪选段')
     if p.get('production'):raise ValueError('先 production_release 返回源时间线，再生成口播')

@@ -6,7 +6,7 @@ grading preset for unrelated cameras/projects. Native plans use the same engine.
 from __future__ import annotations
 import copy, hashlib, json, math
 from pathlib import Path
-from . import core, media
+from . import core, media, caption_layout
 
 ENGINE = 'review-finishing-v1'
 KINDS = {'footage','listening','test_intro'}
@@ -65,7 +65,10 @@ def validate(m,project=None):
     assets=m.get('assets',{});scenes=m.get('scenes',[])
     if not assets or not 1<=len(scenes)<=5000:raise ValueError('制作计划缺少素材或镜头')
     total=integer(m.get('total_frames'),1,108000,'总帧数');pos=0
-    integer(m.get('caption_size',42),18,100,'字幕字号')
+    integer(m.get('caption_size',42),18,120 if caption_layout.fixed(m) else 100,'字幕字号')
+    if m.get('caption_style') is not None:
+        errors=caption_layout.style_issues(m['caption_style'])
+        if errors:raise ValueError(errors[0]['text'])
     allowed={str(Path(a['path']).resolve()).casefold() for a in project['assets']} if project else None
     for key,a in assets.items():
         if not isinstance(key,str) or a.get('id')!=key:raise ValueError('素材编号不一致')
@@ -128,6 +131,9 @@ def validate(m,project=None):
         lo,hi=caption_span(c)
         if not 0<=lo<hi<=total:raise ValueError('字幕必须覆盖有效的视频帧')
         caption_ranges.append((lo,hi))
+    if caption_layout.fixed(m):
+        errors=caption_layout.project_issues(m,m.get('captions',[]))
+        if errors:raise ValueError(errors[0]['text'])
     previous_end=0
     for lo,hi in sorted(caption_ranges):
         if lo<previous_end:raise ValueError('字幕在同一视频帧重叠')
@@ -139,6 +145,8 @@ def validate(m,project=None):
 def basis(p):
     # Generic edits must never be silently ignored by the finishing engine.
     keys=('scenes','captions','assets','fps','width','height','audio_mode','mix_path','narration','music','music_db','sfx_db','auto_sfx','audio_ranges','voice_duration','voice_takes','listening','caption_suppression','caption_size','editing_profile')
+    # Omit the new key for legacy plans to preserve their stored signatures.
+    if caption_layout.fixed(p):keys+=('caption_style',)
     return digest({k:p.get(k) for k in keys})
 
 def dependency_check(m):
@@ -206,13 +214,20 @@ def attach(args):
         if p['revision']!=args['expected_revision']:raise ValueError('工程版本冲突，请重新读取')
         native=folder/'production.json'
         m=json.loads(native.read_text('utf8')) if native.is_file() else legacy_plan(folder,p)
+        if caption_layout.fixed(p) and m.get('caption_style')!=p['caption_style']:
+            raise ValueError('固定字幕设置与导入的制作计划不一致，请用当前设置重新准备精剪')
         validate(m,p)
         paths={str(Path(a['path']).resolve()) for a in m['assets'].values()}
         m['dependencies']=[stamp(x) for x in sorted(paths)]
         for path in sorted({m['audio'],*([m['lut']] if m.get('lut') else []),*(a['lut'] for a in m['assets'].values() if a.get('lut'))}):
             d=stamp(path);d['sha256']=sha(path);m['dependencies'].append(d)
         from . import production_graphics as gfx
-        for font in (gfx.FONT,gfx.REG,'C:/Windows/Fonts/arial.ttf','C:/Windows/Fonts/arialbd.ttf'):
+        fonts=[gfx.FONT,gfx.REG,'C:/Windows/Fonts/arial.ttf','C:/Windows/Fonts/arialbd.ttf']
+        if caption_layout.fixed(m):
+            from .caption_fixed import Settings
+            path=Settings.from_project(m).face.path
+            if path not in fonts:fonts.append(path)
+        for font in fonts:
             d=stamp(font);d['sha256']=sha(font);m['dependencies'].append(d)
         audio=media.probe(m['audio'])
         if audio['codec']!='aac' or not audio['has_audio'] or audio['width'] or abs(audio['duration']-m['total_frames']/30)>.08:raise ValueError('已确认声音必须是与时间线等长的 AAC 音轨')

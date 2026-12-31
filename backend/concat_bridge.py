@@ -65,6 +65,7 @@ def make_project(pid,task):
     from .render import scene_cache,audio_mix
     from .media import validate_plan
     p=get_project(pid)
+    if any(s.get('overlays') for s in p['scenes']):raise ValueError('Concat 暂不转换画中画或透明叠层，请从普通时间线直接预览或导出')
     if any(a['kind']=='graphic' and any(s['asset_id']==a['id'] for s in p['scenes']) for a in p['assets']) or any(s.get('redactions') for s in p['scenes']):raise ValueError('此工程有工作台示意动画或处理后遮挡，请使用精剪导出；Concat 尚不转换这些效果')
     errors=[i for i in validate_plan(p) if i['severity']=='error']
     if errors:raise ValueError(errors[0]['text'])

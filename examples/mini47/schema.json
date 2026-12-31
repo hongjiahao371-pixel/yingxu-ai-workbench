@@ -1,0 +1,130 @@
+{
+  "edition": 47,
+  "editor_model": "MiniMax-M3.1-Flash",
+  "units": [
+    {
+      "id": 1,
+      "frames": 180,
+      "cues": [
+        [
+          0,
+          60,
+          "转身"
+        ],
+        [
+          60,
+          120,
+          "用标尺量8厘米"
+        ],
+        [
+          120,
+          180,
+          "展示"
+        ]
+      ],
+      "opening": {
+        "pool": [
+          "d",
+          "a",
+          "c"
+        ],
+        "evidence": [
+          {
+            "cue": 0,
+            "kinds": [
+              "rotate"
+            ],
+            "seconds": 1,
+            "video": true
+          },
+          {
+            "cue": 1,
+            "roles": [
+              "ruler"
+            ],
+            "kinds": [
+              "check"
+            ],
+            "seconds": 1,
+            "video": true
+          }
+        ]
+      },
+      "alternates": [
+        "d",
+        "a",
+        "c"
+      ],
+      "recall": true
+    }
+  ],
+  "assets": {
+    "a": {
+      "start": 0,
+      "end": 10,
+      "roles": [
+        "ruler"
+      ],
+      "expressions": [
+        {
+          "kind": "check",
+          "start": 2,
+          "end": 5,
+          "samples": 12,
+          "confidence": 0.96
+        }
+      ]
+    },
+    "b": {
+      "start": 0,
+      "end": 10,
+      "roles": [
+        "room"
+      ],
+      "expressions": [
+        {
+          "kind": "pause",
+          "start": 2,
+          "end": 5,
+          "samples": 12,
+          "confidence": 0.96
+        }
+      ]
+    },
+    "c": {
+      "start": 0,
+      "end": 10,
+      "roles": [
+        "result"
+      ],
+      "expressions": [
+        {
+          "kind": "end",
+          "start": 2,
+          "end": 5,
+          "samples": 12,
+          "confidence": 0.96
+        }
+      ]
+    },
+    "d": {
+      "start": 0,
+      "end": 10,
+      "roles": [
+        "device"
+      ],
+      "expressions": [
+        {
+          "kind": "rotate",
+          "start": 2,
+          "end": 5,
+          "samples": 12,
+          "confidence": 0.96
+        }
+      ]
+    }
+  },
+  "fps": 30,
+  "min_frames": 10,
+  "max_shots": 6
+}

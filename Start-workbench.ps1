@@ -1,12 +1,21 @@
-param([switch]$NoBrowser)
+﻿param([switch]$NoBrowser, [string]$DataDir)
 $ErrorActionPreference = 'Stop'
 try {
-    $pythonPath = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $pythonPath)) { $pythonPath = (Get-Command python -ErrorAction Stop).Source }
-    $launchPath = Join-Path $PSScriptRoot 'launch.py'
-    if ($NoBrowser) { & $pythonPath -X utf8 $launchPath --no-browser }
-    else { & $pythonPath -X utf8 $launchPath }
+    . (Join-Path $PSScriptRoot 'Workbench-runtime.ps1')
+    $exe = Get-YingxuPython -AppRoot $PSScriptRoot -UseVenv
+    Assert-YingxuRuntime -PythonPath $exe -Requirements (Join-Path $PSScriptRoot 'requirements.txt')
+    if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data' }
+    $env:AICUT_DATA_DIR = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataDir)
+    [Environment]::SetEnvironmentVariable('YINGXU_PORT', $null, 'Process')
+    $argsForLauncher = @('-B','-X','utf8',(Join-Path $PSScriptRoot 'launch.py'))
+    if ($NoBrowser) { $argsForLauncher += '--no-browser' }
+    & $exe @argsForLauncher
+    exit $LASTEXITCODE
 } catch {
-    Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'AI Workbench - startup error') | Out-Null
+    if ($NoBrowser) { [Console]::Error.WriteLine($_.Exception.Message) }
+    else {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '映序 · 启动失败') | Out-Null
+    }
+    exit 1
 }

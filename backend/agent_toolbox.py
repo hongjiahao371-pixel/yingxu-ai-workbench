@@ -8,9 +8,9 @@ GROUPS = {
     'picture': ('原片操作定位、镜头编排、替换和时长', 'source_read source_inspect source_record shot_candidate_read shot_candidate_inspect shot_candidate_record timeline_read project_edit storyboard_read storyboard_assign storyboard_apply storyboard_retime shot_replace_range finishing_retime'),
     'sound': ('BGM、音效、试听与音源库', 'sound_read sound_plan sound_audition listening_align sound_library_search sound_library_audition sound_library_use'),
     'finishing': ('精剪准备、释放、标识和调色', 'production_read production_preflight production_release production_edit'),
-    'graphics': ('图形和标识组件', 'visual_read visual_edit visual_check graphic_catalog graphic_preview graphic_create'),
+    'graphics': ('多轨精修、图形和标识', 'layer_inspect layer_propose visual_read visual_edit visual_check graphic_catalog graphic_preview graphic_create'),
     'style': ('风格、参考片与制作配方', 'style_pack_list style_pack_apply reference_read production_recipe_list production_recipe_read production_recipe_verify'),
-    'review': ('连续镜头画面理解、批注、版本差异与验收案例', 'editorial_screen reviewed_repair_plan reviewed_layer_apply sequence_read sequence_inspect sequence_record review_context review_update revision_diff evaluation_check'),
+    'review': ('连续镜头画面理解、批注、版本差异与验收案例', 'director_plan director_inspect director_review director_preview director_repair editorial_screen reviewed_repair_plan reviewed_layer_apply sequence_read sequence_inspect sequence_record review_context review_update revision_diff evaluation_check'),
     'transfer': ('PR、达芬奇、剪映交接与工程打包', 'editor_formats editor_handoff project_package deliver_export'),
 }
 INSTRUCTION = ('\n工具说明按需加载，以减少每轮输入。常用检查与字幕修正已提供；其他工具先调用 '

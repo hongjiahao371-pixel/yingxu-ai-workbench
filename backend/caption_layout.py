@@ -1,9 +1,54 @@
 """Measured subtitle layout shared by rendering and preflight."""
 from functools import lru_cache
+import re
 from PIL import ImageFont
 
 FONT='C:/Windows/Fonts/HarmonyOS_Sans_SC_Bold.ttf'
 WIDTH=1660
+
+
+def style_issues(style):
+    """Use the same check in the project editor, timeline and finishing plan."""
+    errors=[]
+    def error(message):
+        errors.append({'severity':'error','code':'caption_style','text':message})
+    if not isinstance(style,dict):
+        error('字幕样式 caption_style 必须是对象')
+        return errors
+    if style.get('preset','classic') not in ('classic','card','highlight','clean'):
+        error('字幕预设仅支持 classic、card、highlight 或 clean')
+    if style.get('position','bottom') not in ('bottom','lower_third','center','top'):
+        error('字幕位置仅支持 bottom、lower_third、center 或 top')
+    for key,lo,hi,label in [('y',0.05,0.95,'字幕自定义 y 比例'),('bg_opacity',0,1,'字幕背景透明度'),('font_size',18,120,'字幕字号')]:
+        if key in style and (type(style[key]) not in (int,float) or not lo<=style[key]<=hi):
+            error(f'{label}需在 {lo} 到 {hi} 之间')
+    if 'color' in style and (not isinstance(style['color'],str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',style['color'])):
+        error('字幕颜色需为 #RRGGBB')
+    if type(style.get('fixed_baseline',False)) is not bool:
+        error('固定字幕基线开关必须是布尔值')
+    if style.get('fixed_baseline') and style.get('font','bold') not in ('bold','regular','serif'):
+        error('固定字幕字体仅支持 bold、regular 或 serif')
+    words=style.get('highlight_words',[])
+    if not isinstance(words,list) or len(words)>64 or any(
+        not isinstance(word,str) or not word.strip() or len(word)>64 or len(word.splitlines())!=1
+        for word in words
+    ):
+        error('字幕重点词需为不超过 64 项的列表，每项为 1 至 64 字的非空单行文字')
+    return errors
+
+
+def fixed(project):
+    style=project.get('caption_style')
+    return isinstance(style,dict) and style.get('fixed_baseline') is True
+
+
+def project_issues(project,captions):
+    """Caption corrections must measure the same layout as the chosen renderer."""
+    p=(project.get('production') or {}).get('plan') or project
+    if fixed(p):
+        from .caption_fixed import check
+        return check(p,captions)
+    return issues(captions,(project.get('production') or {}).get('plan',{}).get('caption_size',48))
 
 @lru_cache(20)
 def font(size):

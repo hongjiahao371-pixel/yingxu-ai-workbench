@@ -176,7 +176,8 @@ def render(pid,task,start=0,seconds=None,rebuild_bases=False):
         b=bases[s.get('base_group',s['index'])];base,origin=make_base(m,b,cache,task)
         a0=max(0,lo-s['start_frame']);a1=min(s['end_frame'],hi)-s['start_frame'];out=folder/f'{s["index"]:03}.mp4'
         def frames():
-            cap=cv2.VideoCapture(str(base));cap.set(cv2.CAP_PROP_POS_FRAMES,s.get('base_start_frame',0)+a0);layout=graphics.prepare(s,m['captions'],m.get('caption_suppression',[]),m.get('label_style'),m.get('caption_size',42))
+            cap=cv2.VideoCapture(str(base));cap.set(cv2.CAP_PROP_POS_FRAMES,s.get('base_start_frame',0)+a0)
+            layout=graphics.prepare(s,m['captions'],m.get('caption_suppression',[]),m.get('label_style'),m.get('caption_size',42),m.get('caption_style'))
             try:
                 for fi in range(a0,a1):yield graphics.frame(s,layout,cap,fi,len(m['scenes']))
             finally:cap.release()

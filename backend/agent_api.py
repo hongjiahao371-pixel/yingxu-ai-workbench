@@ -56,6 +56,13 @@ NOTE_IDS={'type':'array','maxItems':20,'uniqueItems':True,'items':S}
 CROP={'type':'array','minItems':4,'maxItems':4,'items':{'type':'number','minimum':0,'maximum':1}}
 
 TOOLS=[
+ tool('layer_inspect','读取多轨精修的独立版本、帧区间、片段编号与人工保护字段。按 kind 分页，位置用像素，增益用 dB。',{**PID,'kind':{'enum':['video','voice','music','fx','caption','label','ring','grade','overlay']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+ tool('layer_propose','根据 layer_inspect 的 version 提交待审修改。set 需要 id 和 fields，split 需要 id 与 frame，add 需要 item，remove 需要 id。不得修改锁或人工保护字段。',{**PID,'version':I,'reason':{'type':'string','minLength':1,'maxLength':512},'ops':{'type':'array','minItems':1,'maxItems':512,'items':obj({'op':{'enum':['set','add','remove','split']},'id':S,'fields':{'type':'object'},'item':{'type':'object'},'frame':I},['op'])}},['project_id','version','reason','ops']),
+ tool('director_plan','按字幕语义分段规划表达任务，标记缺少操作、连续动作或比较的候选。返回的是排查线索，不能视为视觉通过。',{**REV,'offset':I,'limit':{'type':'integer','minimum':1,'maximum':50}},list(REV),True),
+ tool('director_inspect','查看一段连续画面时间证据。本地原片预览不能替代成片。先 director_plan。',{**REV,'section_id':S},[*REV,'section_id'],True),
+ tool('director_review','为已提取的段落证据记录观察。必须实际看图，指出时间和可见动作。模型的正面判断只记为待确认，不覆盖人工结论。',{**REV,'section_id':S,'packet_id':S,'reason':S,'verdict':{'enum':['pass','revise','uncertain']}},[*REV,'section_id','packet_id','reason','verdict']),
+ tool('director_preview','只预览本段当前候选的替换效果，不保存。',{**REV,'section_id':S,'packet_id':S,'candidate_id':S},[*REV,'section_id','packet_id','candidate_id'],True),
+ tool('director_repair','仅在授权返工时按当前确认的候选新建局部返工副本并启动局部预览。保留原工程、原稿、字幕和原声。',{**REV,'section_id':S,'packet_id':S,'candidate_id':S},[*REV,'section_id','packet_id','candidate_id']),
  tool('editorial_screen','通查字幕、疑似重录和自定义 EQ 演示的声画证据。先收齐分页候选，再核对实际原音和镜头。', {**PID,'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':40}},['project_id'],True),
  tool('reviewed_repair_plan','对照同一工程经实际完整导出的指定历史版本，按真实原音挑出可复用的重录剪点与试听迁移操作。输出供 narration_patch 等工具执行。', {**PID,'source_revision':I},['project_id','source_revision'],True),
  tool('reviewed_layer_apply','从指定历史完整导出恢复明确选中的字幕或镜头。字幕绑定原音采样，画面还需匹配整片时钟、镜头编号与边界。默认仅预检。', {**REV,'source_revision':I,'caption_take_ids':NOTE_IDS,'scene_ids':NOTE_IDS,'dry_run':B},['project_id','source_revision','expected_revision']),
@@ -176,8 +183,8 @@ TOOLS=[
       {'recipe_id':S,'section':{'enum':['files','dependencies']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':25},'hashes':B},['recipe_id'],True),
  tool('workbench_status','工作台状态、项目列表和当前模型名称；不返回密钥。',{},read=True),
  tool('project_create','新建空项目，再用 project_edit 配置脚本和本机素材路径。',{'name':S},['name']),
- tool('project_read','summary只返回紧凑状态，不含逐句数组；完整文稿用script按行读取，版本用versions分页。查镜头先scene_overview(query=文字或ID)，返回实际index/id/入点/时长；再scenes(offset=index,limit=1)取详情。所有分页请按返回next_offset续读，结果会按字符量缩小。素材asset_overview的query也搜索当前有效的视觉观察；has_observations=false找尚未观察的素材，true找已有观察，旧文件观察自动失效。观察不等于验收/正确产品身份。分页读真实工程。先读 summary。查找素材优先 asset_overview(query=关键词,kind=audio/video/image/graphic)，返回简洁名称、时长、id与原始index，按next_offset分页；需探测/图形完整详情再assets(offset=item.index,limit=1)，不要整页加载庞大探测信息。其他 sections 为 scenes/captions/voice_takes/listening/editing_rules。返回 revision 供修改防冲突。',
-      {**PID,'section':{'enum':['summary','scenes','scene_overview','caption_overview','script','versions','assets','captions','voice_takes','listening','editing_rules','asset_overview']},'query':S,'has_observations':B,'kind':{'enum':['audio','video','image','graphic']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
+ tool('project_read','summary只返回紧凑状态，不含逐句数组；完整文稿用script按行读取，版本用versions分页。查镜头先scene_overview(query=文字或ID)，返回实际index/id/入点/时长；再scenes(offset=index,limit=1)取详情。所有分页请按返回next_offset续读，结果会按字符量缩小。素材asset_overview的query也搜索当前有效的视觉观察；has_observations=false找尚未观察的素材，true找已有观察，旧文件观察自动失效。观察不等于验收/正确产品身份。分页读真实工程。先读 summary。查找素材优先 asset_overview(query=关键词,kind=audio/video/image/graphic)，返回简洁名称、时长、id与原始index，按next_offset分页；需探测/图形完整详情再assets(offset=item.index,limit=1)，不要整页加载庞大探测信息。edit_advice按句核对画面和出场，query为产品名及别称，额外插镜看extra_checks，翻至next_offset和extra_next_offset均为空。其他 sections 为 scenes/captions/voice_takes/listening/editing_rules。返回 revision 供修改防冲突。',
+      {**PID,'section':{'enum':['summary','scenes','scene_overview','caption_overview','script','cut_review','edit_advice','versions','assets','captions','voice_takes','listening','editing_rules','asset_overview']},'query':S,'has_observations':B,'kind':{'enum':['audio','video','image','graphic']},'offset':I,'limit':{'type':'integer','minimum':1,'maximum':100}},['project_id'],True),
  tool('project_edit','原子修改并保存可恢复版本。必须提供最新 revision；labels/color/audio 范围只允许相应字段。dry_run 返回差异但不保存。operations 每项必须含 op，例如 {"op":"update_scene","scene_id":"读取到的编号","patch":{"exposure":0.1,"labels":[{"primary":"产品","secondary":"参数","x":0.5,"y":0.1}]}}。操作格式与字段见 project_read(section=editing_rules)。',
       {**REV,'scope':{'enum':['labels','color','audio','full']},'operations':{'type':'array','minItems':1,'maxItems':200,'items':EDIT_OPERATION},'dry_run':B},['project_id','expected_revision','scope','operations']),
  tool('quality_check','检查工程结构、口播选段和试听规则；结果明确区分阻止导出的错误与待目视/耳听项目。',PID,['project_id'],True),
@@ -195,8 +202,8 @@ TOOLS=[
       {**PID,'export_id':S,'destination':S},['project_id','export_id','destination'])
 ]
 
-PROJECT_FIELDS={'name','script','script_path','instructions','roots','narration','music','mix_path','audio_mode','audio_ranges','voice_duration','captions','source_captions','reference','lut_folder','notes','music_db','sfx_db','auto_sfx','editing_profile'}
-SCENE_FIELDS={'asset_id','source_in','title','labels','note','exposure','saturation','denoise','stabilize','locked','redactions'}
+PROJECT_FIELDS={'name','script','script_path','instructions','roots','narration','music','mix_path','audio_mode','audio_ranges','voice_duration','captions','source_captions','reference','lut_folder','notes','music_db','sfx_db','auto_sfx','editing_profile','width','height','fps','fit_mode','caption_size','caption_style'}
+SCENE_FIELDS={'asset_id','source_in','title','labels','note','exposure','saturation','denoise','stabilize','locked','redactions','speed','fit','zoom','audio_enabled','audio_gain_db','transition_in','transition_out','motion','lighting','hero_titles','overlays','mosaic'}
 ASSET_FIELDS={'description','tags','excluded','lut','log_profile','motion_start'}
 SCOPE_FIELDS={
  'labels':{'update_scene':{'title','labels'}},
@@ -254,7 +261,30 @@ def project_patch(q,patch):
     if 'roots' in patch and (len(patch['roots'])>20 or any(not isinstance(x,str) for x in patch['roots'])):raise ValueError('素材目录无效')
     for key in ('music_db','sfx_db'):
         if key in patch and (not isinstance(patch[key],(float,int)) or not -60<=patch[key]<=6):raise ValueError('音量超出允许范围')
-    if patch.get('audio_mode',q['audio_mode']) not in ('narration','mixed'):raise ValueError('音轨模式无效')
+    if patch.get('audio_mode',q['audio_mode']) not in ('narration','timeline','mixed'):raise ValueError('音轨模式无效')
+    if 'fit_mode' in patch and patch['fit_mode'] not in ('contain','cover'):raise ValueError('画面适配模式仅支持 contain 或 cover')
+    for dim in ('width','height'):
+        if dim in patch:
+            v=patch[dim]
+            if type(v) is not int or not 160<=v<=7680 or v%2:raise ValueError(dim+' 必须是 160–7680 之间的偶数')
+    if 'fps' in patch:
+        v=patch['fps']
+        if type(v) not in (int,float) or not math.isfinite(v) or not 1<=v<=120:raise ValueError('fps 必须在 1 到 120 之间')
+    if 'caption_size' in patch:
+        v=patch['caption_size']
+        if type(v) is not int or not 18<=v<=120:raise ValueError('字幕字号应在 18 到 120 之间')
+    if 'caption_style' in patch:
+        from .caption_layout import style_issues
+        errors=style_issues(patch['caption_style'])
+        if errors:raise ValueError(errors[0]['text'])
+        if q.get('production') and patch['caption_style']!=q.get('caption_style'):
+            raise ValueError('精剪已锁定，请先返回源时间线再调整字幕样式')
+    if 'export_quality' in patch and patch['export_quality'] not in ('draft','standard','high','master'):
+        raise ValueError('导出画质档位仅支持 draft、standard、high 或 master')
+    if 'color_grade' in patch and patch['color_grade'] is not None:
+        from .color_grade import validate_color_grade
+        cg_issues=validate_color_grade(patch['color_grade'],'工程全局调色')
+        if cg_issues:raise ValueError(cg_issues[0]['text'])
     if 'editing_profile' in patch and patch['editing_profile'] not in ('',editorial.PROFILE['id']):raise ValueError('未知精剪规范')
     if 'narration' in patch and patch['narration']!=q.get('narration'):
         duration=media.probe(patch['narration'])['duration'] if patch['narration'] else 0
@@ -330,6 +360,8 @@ def edit(args):
         errors=[x for x in issues if x['severity']=='error']
         from .visual_editor import guard
         guard(p,q)
+        from . import cut_safety
+        cut_safety.guard(p,q)
         if args.get('dry_run'):return {'dry_run':True,'revision':p['revision'],'changes':changes,'issues':issues,'can_apply':not errors}
         if errors:raise ValueError('修改未保存：'+errors[0]['text'])
         core.commit_change(p,q,'Agent 修改 · '+scope)
@@ -379,6 +411,23 @@ def deliver(args):
 
 def execute(name,args,job_runner):
     validate_arguments(name,args)
+    if name in ('layer_inspect','layer_propose'):
+        from . import layer_store
+        return layer_store.agent(name,args)
+    if name in ('director_plan','director_inspect','director_review','director_preview','director_repair'):
+        from . import director
+        runtime.ensure_current()
+        page=args.get('offset',0);limit=args.get('limit',15)
+        result=director.execute(args['project_id'],name[9:],{k:v for k,v in args.items() if k not in ('project_id','offset','limit')},'agent')
+        if name=='director_plan':
+            result['sections']=result['sections'][page:page+limit]
+            from . import revision_review
+            p=core.get_project(args['project_id'])
+            if p['revision']!=result['revision']:raise ValueError('工程已变化，请刷新审片计划')
+            rr=revision_review.read(p)
+            result['revision_review']={**rr,'sections':rr['sections'][page:page+limit]}
+        if name=='director_review':result.pop('sections',None)
+        return result
     if name=='editorial_screen':
         from .editorial_screening import read
         return read(args)
@@ -512,6 +561,9 @@ def execute(name,args,job_runner):
         if section=='asset_overview':
             from . import agent_overviews
             return agent_overviews.assets(p,args)
+        if section=='edit_advice':
+            from . import advice_brief
+            return advice_brief.page(p,args)
         if section=='scene_overview':
             if 'kind' in args or 'has_observations' in args:raise ValueError('镜头索引只支持query筛选')
             return compact.scene_overview(p,args)
@@ -522,6 +574,11 @@ def execute(name,args,job_runner):
         if section=='editing_rules':return rules()
         if section=='summary':return compact.summary(p)
         if section=='script':return compact.script(p,args)
+        if section=='cut_review':
+            from .cut_review import evaluate
+            review=evaluate(p)
+            rows=review.pop('issues')
+            return {**review,**compact.bounded_page(p,args,rows),'locks':p.get('cut_locks',{})}
         return compact.bounded_page(p,args,p.get(section,[]))
     if name=='project_edit':return edit(args)
     if name=='quality_check':return editorial.quality_report(core.get_project(args['project_id']))
@@ -542,6 +599,8 @@ def execute(name,args,job_runner):
             path=core.project_dir(pid)/'versions'/(args['version_id']+'.json')
             if not path.is_file():raise ValueError('版本不存在')
             q=json.loads(path.read_text(encoding='utf8'));q['exports']=p['exports']
+            from .cut_safety import preserve_locks
+            preserve_locks(p,q)
             core.commit_change(p,q,'Agent 恢复版本');return {'revision':q['revision']}
     if name=='inspect_frame':return frame(args)
     if name=='deliver_export':return deliver(args)

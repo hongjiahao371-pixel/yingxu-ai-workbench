@@ -11,7 +11,8 @@ RUN_LOCK=threading.RLock()
 ACTIVE={}
 READ={'project_handoff','progress_read','project_read','narration_read','quality_check','production_recipe_list','production_recipe_read','production_recipe_verify','inspect_frame','narration_audition','storyboard_read','production_read','production_preflight','sound_read','sound_audition','workflow_read','delivery_check','agent_history_read','reference_read','listening_align'}
 READ.update({'visual_read','visual_check','graphic_catalog','graphic_preview','sound_library_search','sound_library_audition','export_scan_read'})
-READ.add('content_audit')
+READ.update({'director_plan','director_inspect','director_preview'})
+READ.update({'layer_inspect','content_audit'})
 READ.add('editor_formats')
 READ.add('diagnostic_read')
 READ.update({'sequence_read','sequence_inspect','sequence_record'})
@@ -112,6 +113,12 @@ def request_model(config,messages,tools=None,vision=False):
     effort=config.get('agent_reasoning_effort','')
     if effort not in ('','low','high','max'):raise ValueError('Agent 推理强度必须为默认、low、high 或 max')
     if effort:payload['reasoning_effort']=effort
+    # Some local chat templates slice assistant.content on the next turn.
+    # An empty string is normalized back to null by some llama.cpp builds.
+    # Preserve stored history and exact tool ids, only adapt the wire format.
+    if (urlparse(base).hostname or '') in ('127.0.0.1','localhost','::1'):
+        payload['messages']=[dict(m,content=' ') if m.get('role')=='assistant' and
+                             m.get('tool_calls') and not m.get('content') else m for m in messages]
     if tools:payload.update(tools=tools,tool_choice='auto')
     host=urlparse(base).hostname or ''
     if host in ('api.minimax.cn','api.minimaxi.com','api.minimax.io'):
@@ -171,7 +178,7 @@ def model_step(r,messages,tools=None,vision=False):
 
 def tool_defs(scope,destination=''):
     names=READ|({'project_edit','run_job'} if scope!='inspect' else set())|({'progress_record','narration_plan','narration_patch','storyboard_assign','storyboard_apply','storyboard_retime','finishing_retime','production_release','graphic_create','captions_refine'} if scope=='full' else set())
-    if scope=='full':names.update({'finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update','caption_segment_apply','reviewed_layer_apply'})
+    if scope=='full':names.update({'layer_propose','director_repair','finishing_reorder','shot_replace_range','captions_rebuild_take','finishing_reconform','diagnostic_update','caption_segment_apply','reviewed_layer_apply'})
     if destination and scope!='inspect':names.add('deliver_export')
     if scope in ('full','labels','color'):names.add('production_edit')
     if scope in ('full','labels'):names.add('visual_edit')
@@ -339,6 +346,9 @@ def execute_step(r,call,job_runner,stop):
         value={**value,**agent_toolbox.activate(r,args)}
         value['tool_groups']=agent_toolbox.catalog({t['function']['name'] for t in tool_defs(r['scope'],r.get('delivery_directory',''))})
     r['observed_revision']=core.get_project(r['project_id'])['revision']
+    if name.startswith('director_'):
+        from . import director
+        return director.agent_result(name,args,value,r,stop)
     if name in ('source_inspect','shot_candidate_inspect'):
         from . import source_review
         from . import shot_candidate
@@ -639,6 +649,7 @@ def start(pid,body,job_runner):
     prompt+=' 原始逐字时间异常或把长停顿合进一个字时，可run_job(narration_source_verify,start,seconds<=30,expected_revision)，再narration_read(source_reviews,review_id)取本地重新识别字音。该步骤不改原稿或剪辑；使用局部证据的upsert_take须写source_review_id和reason，选段必须在复核范围内。不要忽略原音异常或凭估算切掉字。'
     prompt+=' 口播编译后运行本地 narration_verify，随后分页读取 narration_read(verification_issues/verification_script)；这是实际剪后音轨的重新识别，不能用计划字幕检查代替。差异可能由识别造成，应查原始字音、mapping 与实际音轨，禁止仅改字幕消掉问题。复核没有听觉感知，不能宣称已通听。修改口播后重新运行，不能沿用旧结果。局部ASR也会吞掉重录并把它们合进一个长时单字。word_timing_candidates只是线索；不能因为刚改过、局部文字只有一遍或没有听觉证据就判定剪后重复为慢读误判。发生冲突，用更短且互不重叠的原音窗口分别识别尝试，按新证据选择完整一遍。一次take_context读取一个问题及邻段，立即保存少量修订，不堆叠全篇数组。'
     prompt+=' 用户指定 delivery_directory 时，检查当前完整导出后可用 deliver_export 复制到该目录，不能换位置。局部标识/调色任务也可以完整 render，不能因此扩大修改范围。若用户只要预览则不要额外整片渲染或复制。复制前先 workflow_read 核对已有交付，避免重复复制；失败保持未交付，不得绕过版本、文件或问题检查。复制不是审美和听感验收。未指定目录则报告导出位置，不自行选择。'
+    prompt+=' 多镜头理解请加载 review，先 director_plan 查看观众需要看懂什么，再 director_inspect 查看选定段落。只有在用户授权局部返工时才可用 director_preview、director_repair，新副本须独立复查，不会改动当前工程。'
     prompt+=' 每次回复最多8个工具调用；读取工具返回的真实素材时长，inspect_frame 的 seconds 必须小于时长。保存字幕校正不会补回漏掉的音频，必须核对选段实际包含的逐字首尾。完整成片导出后加载review工具组，sequence_read查看全片未审镜头，sequence_inspect逐批查看前中后三帧和相邻镜头，不只检查个别单帧。mismatch和uncertain需具体核对，不能靠字幕掩饰错误画面；coverage.complete只说明镜头覆盖，不是质量通过。'
     prompt+=' completion_target=export 表示持续推进到当前工程完整导出。完整 render 自动附上实际成片诊断 postflight；读取候选并抽帧，确认的问题修订后重新导出。扫描失败或未执行须如实报告。仍遵守修改范围、请求预算、停止和错误保护。只生成预览不满足该目标，导出不等于听审或客户验收。completion_target=review 保留普通任务结束方式。该目标不授权复制到其他目录。'
     from .agent_progress import INSTRUCTION
@@ -655,7 +666,13 @@ def start(pid,body,job_runner):
     prompt+=' 口播选段后用 content_audit(basis=draft) 检查文稿顺序与型号拼写；编排/字幕完成后用 content_audit(basis=timeline) 再查中文差异和画面描述冲突。按 kind 分页，候选带文稿行、take_id、scene_id 和源片抽帧位置。caption_text_candidate 是中文短语文字差异，核对同音识别错字，保留合理口语，不能自动按文稿改音。英文检查通过不代表全片字幕正确；修正型号后必须重查镜头冲突，旧错字可能掩盖错用画面。先核对实际依据：有意前置、回顾和对比画面可以与文稿顺序不同，素材描述也可能过时。确认问题再用 move_take、set_take_text/captions_refine 或镜头编辑返修；修改后重查，不用上次读过的结果冒充修复。候选只是文字核对，不替代原音复核与实际抽帧。'
     prompt+=' 原片中的具体操作不能靠素材描述或几张全景猜位置。加载picture组，用source_inspect按原时间分段抽帧，手机界面可crop放大；source_read检索实际观察。present仅为该帧候选，按refine缩小区间，再shot_candidate_inspect带目的镜头和精确源区间核对首尾、风险帧、ASR口播及前后画面。shot_candidate_read查询有效判断；仅suitable候选packet_id可作为shot_replace_range的candidate_packet_id，先dry_run。改了入点/时长或版本必须重新检查，不可复用旧批准。absent/无结果不能证明整段没拍；未查区间继续检查，设备首页或预设页不能充当自定义EQ演示。身份未知需inspect_frame对照，不从文件名或问题推断。'
     prompt+=' 字幕长句或拆词先加载narration组，caption_segment_read先收齐候选编号，再take_ids配compact=true分批取紧凑表（列名在boundary_columns），按语义选择cut_ids；fixed_cut_ids必须包含，保留原字幕型号与下句数字间的边界。已确定分句且任务要求实际保存时，可直接caption_segment_apply(dry_run=false)，执行器会自动先预检再保存，失败整批不动。若单独dry_run=true成功，必须继续保存才算完成，不要反复重读相同核对包；最多8段一批。只重分不改字、音轨或猜时间；suggested仅考虑长度停顿，不是语义答案；不能把已校正型号改回ASR拼写。严格cut_ids不足时不要反复重试或勉强拆词；先run_job(narration_verify)刷新字幕对照（音轨未变会复用真实识别），再narration_read(verification_takes,take_id)对照原显示文字和字音索引，用captions_rebuild_take(preserve_text=true)显式分组，逐字保留已校正文字；边界必须对应实际字音，不能按字数均分。每次保存后刷新核验再读下一段。分组通过仍须检查实际导出字幕和词尾，不能视为听审。'
+    prompt+=' 用户提供原稿时保留原稿和口播顺序。改变剪辑风格、发布平台或封面比例不意味着可以改稿、重排口播或调整成片画幅。先读 project_read(summary) 的 cut_locks 和 project_read(section=cut_review)，对照有时间码的字幕、标注和回放核实疑点。文字差异不能单独证明口误或删音依据。画面须与当句内容同步，未到介绍节点不提前展示产品。原声与字幕定稿后作等长画面替换，受保护内容须保留。'
+    prompt+=' 用户要求修改多轨精修时，加载 graphics 组并调用 layer_inspect。以该文档 version 和片段 id 提交 layer_propose，逐项说明理由，等待用户在多轨精修中接受。保留原剪辑工程与人工保护，不用旧版编辑命令代改。'
     prompt+=agent_toolbox.INSTRUCTION
+    if scope in ('inspect','full'):
+        from .model_trial import EDIT_GUIDE
+        prompt+=' 需要选镜时用 project_read(section="edit_advice",limit=4)，按返回游标读取。'+EDIT_GUIDE
+    prompt+=' 镜头起落动作按多帧检查，跨切点的箭头与标注要跟随构图，跳帧和细抖须结合逐帧量测。调色比较用同一块已确认的中性区域核对局部 RGB，肤色、环境光及刻意保留的暖色另看，不能全局强制中和。分轨混音先核实口播、配乐和动作声，再按段设增益、平滑交界、导出复测与试听。只读过数字时不得声称已听过。'
     prompt+=' 字幕候选的 text 可能合并了多条字幕；修改时必须使用 caption_rows 内对应编号的原文作为 expected_text。失败回执中的当前字幕也仅供重新核对，不能直接重放旧修改。'
     r={'id':rid,'project_id':pid,'instruction':instruction,'scope':scope,'allow_vision':bool(body.get('allow_vision',False)),
        'toolbox_mode':agent_toolbox.MODE,'toolbox_groups':[],'toolbox_used':[],

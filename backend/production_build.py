@@ -6,7 +6,7 @@ The editable project stays intact; only a versioned production snapshot is added
 from __future__ import annotations
 import copy
 from pathlib import Path
-from . import core,media,production as pr,editorial,narration
+from . import core,media,production as pr,editorial,narration,caption_layout
 
 
 def mix_basis(p):
@@ -70,7 +70,8 @@ def timeline_plan(p):
     return {'engine':pr.ENGINE,'width':1920,'height':1080,'fps':30,'total_frames':pos,'assets':converted,'scenes':scenes,
             'captions':copy.deepcopy(p['captions']),'continuity_groups':groups,'audio':'','lut':None,
             'caption_suppression':copy.deepcopy(p.get('caption_suppression',[]))+[[a/30,b/30] for a,b in tests],
-            'label_style':editorial.style_for(p),'caption_size':p.get('caption_size',48),'origin':'workbench'}
+            'label_style':editorial.style_for(p),'caption_size':p.get('caption_size',48),'origin':'workbench',
+            **({'caption_style':copy.deepcopy(p['caption_style'])} if caption_layout.fixed(p) else {})}
 
 
 def preflight(p):
@@ -78,8 +79,9 @@ def preflight(p):
     from .content_audit import summary as content_summary
     content=content_summary(p)
     if any(content['counts'].values()):issues.append({'severity':'review','code':'content_candidates','text':'文稿顺序、型号拼写或镜头描述存在候选；先 content_audit 逐项核对，再决定是否渲染。','counts':content['counts']})
-    from .caption_layout import issues as caption_issues
-    issues.extend(caption_issues(p.get('captions',[]),p.get('caption_size',48)))
+    # The fixed-baseline path is measured by media.validate_plan at project size.
+    if not caption_layout.fixed(p):
+        issues.extend(caption_layout.issues(p.get('captions',[]),p.get('caption_size',48)))
     from . import sound_coverage
     coverage=sound_coverage.report(p);issues.extend(coverage['issues'])
     def error(text):issues.append({'severity':'error','text':text})
@@ -94,6 +96,8 @@ def preflight(p):
     for i,s in enumerate(p['scenes']):
         boundaries.add((pos,pos+s['frames']));pos+=s['frames'];a=assets.get(s.get('asset_id'),{})
         if a.get('kind') not in ('video','image','graphic'):error(f'镜头 {i+1} 需要视频、静态图或示意素材')
+        if s.get('speed',1)!=1:error(f'镜头 {i+1} 含变速，精剪转换暂不能保留倍率，请从普通时间线直接预览或导出')
+        if s.get('overlays'):error(f'镜头 {i+1} 含画中画或透明叠层，精剪转换无法保留，请从普通时间线直接预览或导出')
         if a.get('kind') in ('image','graphic') and s.get('stabilize'):error(f'镜头 {i+1} 是静态图或示意动画，请关闭增稳')
         if a.get('kind')=='graphic' and (s.get('exposure',0) or s.get('saturation',1)!=1 or s.get('denoise') or a.get('lut') or s.get('finishing_grade',{}).get('midtone_delta',0) or s.get('finishing_grade',{}).get('rgb_gains',[1,1,1])!=[1,1,1]):error(f'镜头 {i+1} 的示意动画使用自身配色，请勿叠加实拍调色')
         if not a.get('width') or not a.get('height'):error(f'镜头 {i+1} 缺少视频尺寸，请重新扫描素材')
@@ -122,6 +126,9 @@ def collect_dependencies(m,paths):
     from . import production_graphics as gfx
     from .label_renderer import face_for
     strong={m['audio'],gfx.FONT,gfx.REG,'C:/Windows/Fonts/arial.ttf','C:/Windows/Fonts/arialbd.ttf',str(core.APP/'presets/tech-review/style.json')}
+    if caption_layout.fixed(m):
+        from .caption_fixed import Settings
+        strong.add(str(Settings.from_project(m).face.path))
     for sample in ('产品','Product'):strong.add(face_for(sample,m['label_style']))
     strong.update(a['lut'] for a in m['assets'].values() if a.get('lut'))
     strong.update(a['path'] for a in m['assets'].values() if a.get('kind')=='graphic')

@@ -52,7 +52,7 @@ def context(p, args):
                                ('after', row if b < row['frames'] else rows[index+1] if index+1 < len(rows) else None, hi+.04)]:
         if neighbor:
             asset = next(x for x in p['assets'] if x['id'] == neighbor['asset_id'])
-            seconds = 0 if asset['kind'] == 'image' else neighbor['source_in']+max(0,min(t,neighbor['end']-.001)-neighbor['start'])
+            seconds = seq.source_seconds(neighbor, min(t,neighbor['end']-.001))
             result['neighbors'].append({'side':side, 'scene_id':neighbor['scene_id'], 'asset_id':asset['id'], 'seconds':seconds,
                 'spoken_text':neighbor['spoken_text'],'word_basis':neighbor['word_basis'],
                 'timeline_start':neighbor['start'],'timeline_end':neighbor['end']})

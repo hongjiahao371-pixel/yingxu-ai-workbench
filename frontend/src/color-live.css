@@ -1,0 +1,18 @@
+.cs54 .cs-head .cs-quality{width:108px;flex:none}
+.cs54 .cs-head select:first-of-type{flex:0 1 480px;min-width:90px}
+.cs54 .cs-device{max-width:min(34vw,445px);margin-right:12px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.cs54 .cs-gpu-label{margin-left:auto;padding-right:6px;white-space:nowrap;color:var(--cs-lime)}
+.cs54 canvas.cs-gpu,.cs54 .cs-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cs54 canvas.cs-gpu[data-ready=false]{visibility:hidden}
+.cs54 .cs-points{pointer-events:auto;cursor:crosshair;touch-action:none}
+.cs54 .cs-points b{
+ position:absolute;display:grid;place-items:center;width:18px;height:18px;line-height:1;
+ border-radius:50%;background:#b6f270;color:#122812;font-size:14px;box-shadow:0 0 0 1.5px #05090d,0 1px 6px #0008;
+ transform:translate(-50%,-50%);pointer-events:none
+}
+.cs54 .cs-points b[data-kind=bg]{background:#ff9977;color:#2f150e}
+.cs54 .cs-view>.cs-tabs{overflow-x:auto}
+@media(max-width:960px){
+ .cs54 .cs-head small,.cs54 .cs-device{display:none}
+ .cs54 .cs-head select:first-of-type{flex:1 1 90px}
+}

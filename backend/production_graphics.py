@@ -35,7 +35,7 @@ def blend(frame,im,cx,y,alpha=1,reveal=1):
  if x1<=x0 or y1<=y0:return
  a=im[y0-y:y1-y,x0-x:x1-x];mask=a[:,:,3:4].astype(np.float32)*(alpha/255);frame[y0:y1,x0:x1]=(a[:,:,:3]*mask+frame[y0:y1,x0:x1]*(1-mask)).astype(np.uint8)
 def ease(x):x=min(1,max(0,x));return x*x*(3-2*x)
-def prepare(s,captions,suppression=(),label_style=None,caption_size=42):
+def prepare(s,captions,suppression=(),label_style=None,caption_size=42,caption_style=None):
  layers=[];n=(s['end_frame']-s['start_frame'])/30
  if s.get('label'):
   l=s['label'];light=l['on_light'];c='#263443' if light else '#F7F8FC';b='#315DAB' if light else '#91AEF5'
@@ -53,14 +53,25 @@ def prepare(s,captions,suppression=(),label_style=None,caption_size=42):
    hx,hy=(420,660) if s['group']=='outdoor' else (960,60)
    title='嘈杂环境试听' if s['group']=='outdoor' else s['title']
    layers=[(textim(title,48,c,shadow=not light),hx,hy,0,n,'fade'),(textim('每款 10 秒 · 保留原始录音差异',32,blue,True,not light),hx,hy+68,.12,n,'fade')]
- caps=[]
+ caps=[];fixed=None
+ if (caption_style or {}).get('fixed_baseline'):
+  from .caption_fixed import Settings,layer
+  fixed=Settings.from_project(dict(caption_style=caption_style,caption_size=caption_size))
  for c in captions:
   lo,hi=caption_span(c)
   spans=[(lo,hi)]
   for a,b in suppression:
    a,b=caption_span({'start':a,'end':b});spans=[part for x,y in spans for part in ((x,min(y,a)),(max(x,b),y)) if part[0]<part[1]]
   for lo,hi in spans:
-   if lo<s['end_frame'] and hi>s['start_frame']:caps.append((lo,hi,subtitle(c['text']) if caption_size==42 else subtitle(c['text'],caption_size)))
+   if lo<s['end_frame'] and hi>s['start_frame']:
+    if fixed:
+     part=layer(c['text'],fixed)
+     if not part:continue
+     plate,y=part;glyph=np.asarray(plate)
+    else:
+     glyph=subtitle(c['text']) if caption_size==42 else subtitle(c['text'],caption_size)
+     y=1000-glyph.shape[0]
+    caps.append((lo,hi,glyph,y))
  typed=[]
  if 'editorial_labels' in s and label_style:
   labels=s['editorial_labels']
@@ -86,8 +97,8 @@ def frame(s,layout,cap,fi,total_scenes):
  for glyph,cx,y,lo,hi,mode in layers:
   a=ease((t-lo)/.24)*ease((hi-t)/.18)
   blend(im,glyph,cx,y,a,ease((t-lo)/.28) if mode=='reveal' else 1)
- for lo,hi,glyph in caps:
-  if lo<=global_frame<hi:blend(im,glyph,960,1000-glyph.shape[0])
+ for lo,hi,glyph,y in caps:
+  if lo<=global_frame<hi:blend(im,glyph,960,y)
  if s['kind']=='listening':
   n=s['end_frame']-s['start_frame'];cv2.line(im,(120,1024),(1800,1024),(130,139,151),2,cv2.LINE_AA);cv2.line(im,(120,1024),(round(120+1680*(fi+1)/n),1024),(87,137,231),3,cv2.LINE_AA)
  # Form the fractional factor before multiplying uint8 pixels. Multiplying

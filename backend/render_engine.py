@@ -9,12 +9,32 @@ _ACTIVE = contextvars.ContextVar('render_engine', default=None)
 FLAGS = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
 
+QUALITY_PROFILES = {
+    'draft': 21,
+    'standard': 17,
+    'high': 13,
+    'master': 11,
+    'cache': 10,
+}
+
+
+def resolve_quality(quality=18):
+    if isinstance(quality, str):
+        if quality not in QUALITY_PROFILES:
+            raise ValueError(f'导出画质档位无效：{quality}（支持 draft / standard / high / master）')
+        return QUALITY_PROFILES[quality]
+    return int(quality)
+
+
 def arguments(quality=18, codec=None):
     codec = codec or selected()['codec']
+    q = resolve_quality(quality)
     if codec == 'h264_nvenc':
-        return ['-c:v', codec, '-preset', 'p5', '-cq', str(quality), '-b:v', '0']
+        preset = 'p6' if q <= 13 else 'p5'
+        return ['-c:v', codec, '-preset', preset, '-cq', str(q), '-b:v', '0']
     if codec == 'libx264':
-        return ['-c:v', codec, '-preset', 'fast', '-crf', str(quality), '-threads', '2']
+        preset = 'medium' if q <= 13 else 'fast'
+        return ['-c:v', codec, '-preset', preset, '-crf', str(q), '-threads', '2']
     raise ValueError('不支持的本地视频编码器')
 
 

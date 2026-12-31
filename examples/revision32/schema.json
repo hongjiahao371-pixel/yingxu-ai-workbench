@@ -1,0 +1,201 @@
+{
+  "fps": 29.97002997002997,
+  "min_frames": 15,
+  "max_shots": 6,
+  "units": [
+    {
+      "id": 6,
+      "name": "飞书通知",
+      "frames": 173,
+      "cues": [
+        [
+          0,
+          54,
+          "另外也接入了飞书"
+        ],
+        [
+          54,
+          123,
+          "每天定时推送饮水识别状态"
+        ],
+        [
+          123,
+          173,
+          "就不用每天打开面板"
+        ]
+      ],
+      "needs": [
+        {
+          "text": "小屏能否直接读清真实报告正文",
+          "range": [
+            54,
+            140
+          ],
+          "assets": [
+            "P048"
+          ],
+          "min": 45
+        }
+      ],
+      "beats": [
+        {
+          "range": [
+            54,
+            123
+          ],
+          "assets": [
+            "P048"
+          ],
+          "min": 50,
+          "text": "每天定时推送",
+          "visual_check": []
+        }
+      ],
+      "sound_intent": [
+        {
+          "text": "消息正文出现时",
+          "type": "cue",
+          "range": [
+            49,
+            70
+          ],
+          "sounds": [
+            "chime",
+            "tap"
+          ]
+        }
+      ],
+      "recall": true,
+      "visual_timing": true,
+      "story": [
+        {
+          "cue": 0,
+          "roles": [
+            "notification"
+          ]
+        },
+        {
+          "cue": 1,
+          "roles": [
+            "message"
+          ]
+        },
+        {
+          "cue": 2,
+          "roles": [
+            "panel",
+            "message",
+            "phone"
+          ]
+        }
+      ],
+      "alternates": [
+        "V047",
+        "V048",
+        "P048"
+      ]
+    }
+  ],
+  "assets": {
+    "V047": {
+      "start": 1,
+      "end": 10,
+      "preview_ok": false,
+      "windows": [
+        {
+          "start": 1,
+          "end": 3.5,
+          "quality": 77,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 7.5,
+          "end": 10,
+          "quality": 75,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 4.0,
+          "end": 6.5,
+          "quality": 77,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        }
+      ],
+      "visual": {
+        "samples": 36,
+        "step": 0.2503,
+        "activity": [],
+        "edge": [],
+        "soft": [
+          [
+            1.001,
+            10
+          ]
+        ]
+      },
+      "roles": [
+        "list",
+        "evidence",
+        "panel"
+      ],
+      "screen": true
+    },
+    "V048": {
+      "start": 1,
+      "end": 12,
+      "preview_ok": false,
+      "windows": [
+        {
+          "start": 1.25,
+          "end": 3.75,
+          "quality": 75,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        },
+        {
+          "start": 9.5,
+          "end": 12,
+          "quality": 75,
+          "reason": "细节较好，近静止，极暗或极亮占比较高"
+        },
+        {
+          "start": 5.0,
+          "end": 7.5,
+          "quality": 74,
+          "reason": "细节较好，有变化，极暗或极亮占比较高"
+        }
+      ],
+      "visual": {
+        "samples": 44,
+        "step": 0.2502,
+        "activity": [],
+        "edge": [],
+        "soft": [
+          [
+            1.001,
+            12
+          ]
+        ]
+      },
+      "roles": [
+        "notification",
+        "evidence",
+        "phone"
+      ],
+      "screen": true
+    },
+    "P048": {
+      "start": 0,
+      "end": 0,
+      "still": true,
+      "preview_ok": false,
+      "roles": [
+        "message",
+        "notification",
+        "evidence"
+      ],
+      "screen": true,
+      "reading": true
+    }
+  },
+  "edition": 32
+}

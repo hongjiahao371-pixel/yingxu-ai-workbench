@@ -17,7 +17,7 @@ def digest(value):
 
 def music_binding(p):
     return digest({k: p.get(k) for k in ('scenes', 'listening', 'sound_design',
-        'suspended_sound_design', 'music', 'music_db', 'sfx_db', 'audio_mode', 'mix_path')})
+        'suspended_sound_design', 'music', 'music_db', 'sfx_db', 'audio_mode', 'mix_path', 'score_automation')})
 
 
 def remember(run, name, args, result, project, step=None):

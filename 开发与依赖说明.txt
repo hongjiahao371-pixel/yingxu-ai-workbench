@@ -1,0 +1,31 @@
+映序本地工作台
+
+前端：React / Vite。发布页面位于 web/，日常启动无需运行 Node。
+后端：FastAPI / SQLite / FFmpeg / OpenCV / Pillow / faster-whisper。
+0.5：jsonschema 校验 Agent 参数；agent_mcp.py 使用 Python 标准库提供 stdio MCP 桥接，复用正在运行的本地工作台，不另外初始化数据库。
+启动：python -X utf8 launch.py
+重建前端：在 frontend/ 运行 npm install，然后 npm run build。
+测试：在应用目录运行 python -m pytest -q。
+要求：Windows、Python 3.11 以上（当前机器验证版本为 3.14）、PATH 中可用的 ffmpeg 和 ffprobe。
+其他机器可先创建 .venv 并按 requirements.txt 安装依赖。语音模型首次使用可能需要下载。
+0.4 可选声音引擎：ONNX Runtime / Hugging Face tokenizers，运行 setup_audio_engine.py 安装；基础剪辑不依赖它。
+CLAP 模型来源、固定版本和许可证见「声音引擎来源.txt」。安装器校验 SHA256，模型、分析缓存和密钥均不进入源码分享包。
+声音推理在 CPU 本地运行；模型 API 只接收候选摘要用于创作草案。当前无音源分离或歌曲检索。
+
+项目数据与 Windows 加密密钥位于 data/，不要提交到公共仓库。
+工程 JSON 和应用源码分享包不包含 API 密钥。媒体文件以本地绝对路径引用。
+打包时排除整个 data/、模型、依赖缓存和本机连接配置。新电脑仍需安装 Python/FFmpeg/依赖，并重新配置媒体路径与模型服务；这是源码与启动文件包，不是免安装 EXE。
+
+Concat 是独立的第三方程序，工作台未复制其实现代码，使用其公开 MCP API。
+本分享包不包含 Concat 安装程序或二进制。
+官方项目：https://github.com/jub0t/Concat
+接口说明：https://github.com/jub0t/Concat/blob/main/docs/MCP.md
+许可证说明：https://github.com/jub0t/Concat/blob/main/LICENSING.md
+Concat 使用 AGPL-3.0-or-later，官方另提供商业许可；二次分发或商用发布前按实际用途核对许可。
+其他依赖分别适用其自身许可证。
+
+0.6.0：新增 backend/narration.py 与 NarrationPanel。继续使用既有 FFmpeg、numpy、soundfile 和本地识别依赖，没有新增付费服务。测试入口为 python -X utf8 -m pytest tests。
+
+0.7.0：新增 backend/agent_runner.py、AgentPanel。通过现有 httpx 调用原生 function tools，不新增依赖。执行记录在 data/agent_runs，原始上下文不经公开记录接口返回。接口依据 https://docs.bigmodel.cn/cn/guide/capabilities/function-calling 。
+
+0.8.0：新增 backend/storyboard.py、StoryboardPanel.jsx 与 storyboard.css，无新增依赖。编排存储在项目 storyboard 字段；内置视觉抽帧观察存于项目目录 asset_observations.json。候选排序是本地文字匹配，非自动语义验收。

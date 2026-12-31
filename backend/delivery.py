@@ -120,6 +120,14 @@ def check(args):
     except ValueError as exc:return {'project_id':p['id'],'revision':p['revision'],'export_id':eid,'can_copy':False,'blockers':[str(exc)],'file_verified':False}
     if e.get('kind')!='完整成片':blockers.append('选中的是预览或失败结果，请先完整导出')
     if e['revision']!=p['revision']:blockers.append('导出版本不是当前工程版本，请重新导出；旧文件仍可在导出记录中查看')
+    is46=(p.get('revision_inputs') or {}).get('schema',{}).get('edition') in (46,47)
+    if is46 or (p.get('revision_review') and p['revision_review'].get('revision')==p['revision']):
+        from . import revision_review
+        rr=revision_review.read(p)
+        if rr.get('engine') in ('0.46','0.47') or is46:
+            from .quality46 import delivery_issues
+            blockers.extend(delivery_issues(rr,e.get('sha256'),p.get('revision_inputs') or {}))
+        if rr['summary']['errors']:blockers.append('剪辑复核尚有动作、源片或图注冲突，需先修正并重新检查。')
     project_report=editorial.quality_report(p)
     blockers.extend(x['text'] for x in project_report['issues'] if x['severity']=='error')
     try:

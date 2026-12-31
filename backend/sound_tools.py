@@ -40,11 +40,16 @@ def music_segments(p,items):
     return rows,bindings
 
 
-def save_plan(args):
+def save_plan(args, *, prepared=None):
     with core.TASK_LOCK,core.LOCK:
         p=core.get_project(args['project_id']);core.ensure_idle(p['id'])
         if p['revision']!=args['expected_revision']:raise ValueError('工程版本冲突，请重新读取声音方案')
         if p.get('production'):raise ValueError('精剪声音已锁定；先 production_release，改声音后重新 production_prepare')
+        original=p
+        if prepared is not None:
+            if prepared['id']!=p['id'] or prepared['revision']!=p['revision'] or args.get('action','replace')!='replace':
+                raise ValueError('声音方案与当前工程版本不一致')
+            p=prepared
         if p['audio_mode']=='mixed':raise ValueError('完整混音不能单独修改音效或配乐，请使用独立口播模式')
         action=args.get('action','replace')
         if action in ('suspend','restore') and (args.get('cues') or 'music' in args or 'summary' in args or 'ducking' in args):raise ValueError('暂存/恢复只传 action 与 cues=[]，不能同时替换方案')
@@ -121,7 +126,7 @@ def save_plan(args):
                 'listening_windows_muted':len(p.get('listening',[])),
                 'note':'配乐分段替换默认配乐，总增益和口播避让仍生效；试听窗口保持原录音。'}
         if args.get('dry_run'):return {**result,'dry_run':True}
-        core.commit_change(p,q,'Agent 编排配乐与音效');core.event(p['id'],'已保存配乐与音效方案')
+        core.commit_change(original,q,'Agent 编排配乐与音效');core.event(p['id'],'已保存配乐与音效方案')
         return {**result,'revision':q['revision'],'version_id':q['versions'][-1]['id']}
 
 

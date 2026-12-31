@@ -1,10 +1,52 @@
 # 映序 · AI Agent 剪辑工作台
 
-面向 AI Agent 的本地视频剪辑工具。用户提供文稿、口播和素材路径，Agent 通过结构化工具选段、编排镜头、设置调色与图形、处理试听和混音、导出并检查结果。网页用于查看工程、调整要求和接续任务。
+[0.61 磁盘管理与备份恢复](0.61使用说明.md)　[0.60 原片合成与主体蒙版](0.60使用说明.md)　[0.59 原生合成与随机定位](0.59使用说明.md)　[0.58 原片直读与多轨预览](0.58使用说明.md)　[0.57 播放与定位](0.57使用说明.md)　[0.56 全片 GPU 合成与 4K 主体](0.56使用说明.md)　[0.55 实时调色与主体分割](0.55使用说明.md)　[0.54 调色台与跨镜匹配](0.54使用说明.md)　[0.53 联动剪辑与复合镜头](0.53使用说明.md)　[0.51 原片与跟踪](0.51使用说明.md)　[0.50 多轨精修](0.50使用说明.md)　[安装指南](安装说明.md)　[MiniMax 使用说明](0.47使用说明.md)
 
-当前版本 **0.19.25**，提供 **89 项 MCP 工具**。工作台可以先从当前工程筛出字幕拆词、疑似重录和自定义 EQ 演示用错画面的位置。真实耳夹横评从返修前的旧版重跑，12 段字幕中有 4 段独立重新分句，8 段按同工程核实版恢复。3 段重录、3 处 EQ 和一处会议录音画面也已修复，随后重新导出并检查了 12 分 30 秒的完整视频。后端 1077 项、前端 3 项测试通过。复跑命令、实际成片检查和人工判断范围见[真实旧版返修验证](docs/reviewed-cut-v0.19.25.md)。
+实拍复核已加入模型设置。可导入同一组素材的两份本地报告，对照逐镜选画、动作连续性、局部 RGB 与分轨量测。具体操作见 docs/实拍复核-0.26.md。
 
-0.19.24 完成上一轮剩余 12 段字幕的语义分句；新增可明确标注“非 APP 实录 / 非实测频响”的 EQ 示意组件，并支持安全替换指定画面区间。真实长片完整导出复查又发现第三处 EQ 错用、一个错误型号页面闪现，以及整段 ASR 掩盖的失败起句；已按原音短窗口证据修剪并恢复精剪层。新检查把异常拉长/挤压的剪后字音加入优先队列，内置模型逐张检查镜头对照图，并为试听镜头提供实际测试区间和前后文。最终完整导出 12:30.433，22,513 帧全部解码，163 个镜头有审阅记录并逐项处置疑点；17 段试听仍各 10 秒，88 段未修改口播逐样本一致。真实返修与完整成片验证过程见[完整成片返修与质量检查](docs/full-film-quality-v0.19.24.md)。这仍是模型提案与开发复核共同完成的修订，不是无人监督交付能力已通过认证。
+
+面向任意外部 AI Agent（Antigravity、Claude Code、Cursor、ZCode 等）的本地通用视频剪辑工作台。支持横屏 / 竖屏 / 4K / 任意帧率、Vlog、访谈、教程、短视频混剪、口播与数码评测等全类型视频剪辑，提供 **MCP (`--toolset core`)**、**命令行 CLI (`yingxu_cli.py`)** 与 **Agent Skill (`skills/yingxu-editor/`)** 三种接入方式。
+
+当前为 **0.61.1**。在「磁盘管理」中可扫描并选择清理项、查看备份和恢复工程。工作台首选端口为 9297。首次安装请看下方「环境要求」和「安装与启动」。已有解压目录可直接在该目录创建虚拟环境，跳过克隆与切换到仓库目录两行。下文命令行示例中的 `python` 应使用安装好依赖的解释器。
+
+0.47 在自动导演中接入 MiniMax 首两句联剪、图注定位检查、复审提示与成片核验。安装请看《安装说明.md》。命令行 yingxu_quality.py 可用已验证的成片建立基准，对一份现有时间线做受控修订。双稿继续使用自动导演和成片择优。
+
+在「导演审片 → 剪辑复核 → 开始复核 → 成片择优」查看已有记录。新项目请按 [0.47 使用说明](0.47使用说明.md) 准备原始媒体和分段清单，将 `edition` 设为整数 `47`。可为开场的每句话配置要看见的动作和最短时长。把同一主剪渲染过的两稿送入成片择优，工作台会保留关键动作、比较相邻段的镜头衔接，记录改选原因。按选稿重新渲染，再核对每处交界的实际画面。
+
+提示文案与动作范围由项目提供。复测渲染器会按 `tracked_region` 绘制椭圆，也可以用 `yingxu_outline.py` 导出透明轨。普通导出不会自动描画。安装包不含本机复测工程、原片和模型权重。
+
+此前版本的相关资料如下。
+
+[跨模型选镜与验证](docs/跨模型选镜与验证-0.25.md) 统一了三种 Agent 入口的逐句选镜，新增换序复测、工具回执和可选读图检查。
+
+[剪辑判断](docs/剪辑判断-0.24.md) 可以逐句核对产品出场、回放候选素材、分段安排配乐并导出离线判断单。
+
+在「画面体检」里按 M 框选批注，按原声对齐两个版本，导出返修图单、CSV 和序列标记。[审片批注与版本对照](docs/审片批注与版本对照-0.23.md) · [画面体检与单镜头试修](docs/画面体检与单镜头试修-0.22.md)
+
+「原稿复核」和「封面制作」可按时间码回听差异、锁定原稿和口播、固定全片字幕高度，并为同一视频分别制作三种封面。[查看操作说明](docs/原稿复核与封面-0.21.md)
+
+默认向外部 Agent 提供 Core v2 的 15 个核心工具。用 `tool_pack` 按需调用专业工具，或使用 `--toolset full`。
+
+### 0.20.0 核心升级（通用 Agent 剪辑工作台 + 商业画质引擎）
+- **15 项正交核心工具与三端接入**：`project_manage`、`project_inspect`、`media_import`（支持 `fast_scan` 并行高速入库）、`media_inspect`、`timeline_edit`、`overlay_edit`、`caption_edit`、`audio_edit`、`audio_library`、`render_video`、`job_manage`、`export_verify`、`editor_exchange`、`tool_pack`、`workbench_status`。详见 [Core v2 使用指南](docs/agent-v2-guide.md) 与 [MCP 配置示例](examples/mcp.json)。
+- **全库多模态感知与自动灰片诊断**：`media_inspect` 支持 `library_sheet`（16 格全景素材索引图并自动标记 `[LOG:*]` 疑似灰片）、`color_check`（10-bit/影调/饱和度诊断）、`contact_sheet`、`frame`、`audio`、`transcribe`（本地 Whisper 自动语言转写）、`scenes`（切点检测）与 `silence`（气口检测）。
+- **16-bit 色彩科学 & Log 还原引擎**：内置 33³ 四面体 3D LUT 合成（在 FFmpeg 16-bit RGB 空间执行，零 8-bit 断层），开箱支持 `slog3` / `dlog_m` / `dlog` / `apple_log` / `flat_auto` 还原、外部 `.cube` LUT + `lut_strength` 混合、三段影调/Filmic S 曲线/亮度守恒白平衡/自然饱和度与一键风格预设（`clean_bright`、`studio_punch`、`cinematic_warm`、`filmic_soft`）。
+- **电影感视觉与紧致音频**：支持 `hero_titles` 大字标题与前景抠像文字后置（`behind_subject=true`）、关键帧光影与局部聚光（`lighting`）、无黑底框柔和投影去标点字幕（`caption_style.preset="clean"`）、口播自动去气口收紧（`tighten_narration`）与人声优先避让（`ducking="voice_priority"`）。
+- **4K 高清渲染管线**：近无损中间缓存（CQ/CRF 10）、Lanczos 高质缩放、运镜自动超采样、`unsharp` 亮度微锐化，以及 `draft` / `standard` / `high` / `master` 四档导出质量。
+- **验证状态**：9 个核心测试套件 **78 passed, 0 failed**；真实 70GB+ NAS 混剪素材（4K 10-bit S-Log3 + Rec.709）端到端验证通过并输出 4K 成片。
+
+### 快速接入外部 Agent
+- **MCP 模式（推荐）**：直接参考 [examples/mcp.json](examples/mcp.json)，或 ZCode 运行 `python -X utf8 connect_agent.py --apply --check`。
+- **CLI 模式**：`python -X utf8 yingxu_cli.py --direct tools`（支持 `--file` / `--save-media` / `--wait`）。
+- **Agent Skill**：将 [skills/yingxu-editor/](skills/yingxu-editor/SKILL.md) 复制或链接到宿主的 Skills 目录即可自动掌握完整剪辑流程。
+
+---
+
+### 历史版本记录（0.19.x）
+
+0.19.25 提供 **89 项 MCP 工具**。工作台可以先从当前工程筛出字幕拆词、疑似重录和自定义 EQ 演示用错画面的位置。真实耳夹横评从返修前的旧版重跑，12 段字幕中有 4 段独立重新分句，8 段按同工程核实版恢复。3 段重录、3 处 EQ 和一处会议录音画面也已修复，随后重新导出并检查了 12 分 30 秒的完整视频。后端 1077 项、前端 3 项测试通过。复跑命令、实际成片检查和人工判断范围见[真实旧版返修验证](docs/reviewed-cut-v0.19.25.md)。
+
+0.19.24 完成上一轮剩余 12 段字幕的语义分句；新增可明确标注“非 APP 实录 / 非实测频响”的 EQ 示意组件，并支持安全替换指定画面区间。真实长片完整导出复查又发现第三处 EQ 错用、一个错误型号页面闪现，以及整段 ASR 掩盖的失败起句；已按原音短窗口证据修剪并恢复精剪层。新检查把异常拉长/挤压的剪后字音加入优先队列，内置模型逐张检查镜头对照图，并为试听镜头提供实际测试区间和前后文。最终完整导出 12:30.463，22,513 帧全部解码，163 个镜头有审阅记录并逐项处置疑点；17 段试听仍各 10 秒，88 段未修改口播逐样本一致。真实返修与完整成片验证过程见[完整成片返修与质量检查](docs/full-film-quality-v0.19.24.md)。这仍是模型提案与开发复核共同完成的修订，不是无人监督交付能力已通过认证。
 
 0.19.23 的语义分句工具保留已校正文字、型号/价格边界及真实字音时钟；上一轮保留 42 段分句修订。历史过程与当时遗留问题见[字幕语义分句](docs/caption-segmentation-v0.19.23.md)。
 
@@ -89,6 +131,14 @@
 
 ## 安装与启动
 
+从 GitHub 获取源码时，请先按下方命令构建前端。已拿到完整 Windows 安装包的用户可直接查看[安装指南](安装说明.md)。
+
+如需人脸定位、点选主体分割或运行对应测试，请将以下三个文件放在 `backend/detectors/`，按说明核对 SHA-256。也可从同版 Windows 安装包的相同目录复制。
+
+- [YuNet 来源与校验值](backend/detectors/license.txt) 对应 `face_detection_yunet_2023mar.onnx`。
+- [SlimSAM 来源、文件名映射和校验值](backend/detectors/slimsam.txt) 对应 `slimsam_encoder.onnx` 和 `slimsam_decoder.onnx`。
+
+
 在 PowerShell 中：
 
 ```powershell
@@ -103,7 +153,7 @@ cd ..
 .\.venv\Scripts\python.exe -X utf8 launch.py
 ```
 
-界面地址为 <http://127.0.0.1:8767/>。后续也可以双击 `打开工作台.cmd`。新安装会创建空的本地数据库，不包含已有客户工程。
+界面地址默认 <http://127.0.0.1:9297/>；端口被系统保留时自动改用可用端口，实际地址见启动输出或 `data/server.port`。后续也可以双击 `打开工作台.cmd`。新安装会创建空的本地数据库，不包含已有客户工程。
 
 在“模型与引擎设置”填写自己的 API 服务地址、模型名称和密钥。内置 Agent 支持工具调用兼容的服务，实际验证过智谱 `glm-5.3-flash` 和 MiniMax `MiniMax-M3.1-Flash`；其他服务仍需核对工具调用及图片支持情况。实际任务的验证范围和未完成项见上述版本记录。
 
@@ -123,6 +173,15 @@ ZCode 可在工作台安装目录运行 `python -X utf8 connect_agent.py --apply
 
 建议先让 Agent 读取 `agent_capabilities`、列出项目、读取 `project_handoff` 和编辑规则，确认要修改的工程及范围，再执行任务。内置 Agent 也可按范围应用风格包；全片任务支持打包与 OTIO 交接，并等待文件实际完成。详细步骤见 [Agent 接入说明](docs/agent-setup.md)。
 
+## 从源码制作 Windows 安装包
+
+在干净的源码目录准备好三个检测模型并完成前端构建后，在仓库根目录执行下列命令。输出 ZIP 需使用未占用的文件名。打包工具会在本地生成安装器需要的 `Package.sha256`，只收录程序目录中符合规则的文件。
+
+```powershell
+python -B -X utf8 tools/seal.py . --zip yingxu-0.61.1-windows.zip
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-workbench.ps1 -CheckOnly
+```
+
 ## 开发与验证
 
 ```powershell
@@ -131,7 +190,7 @@ ZCode 可在工作台安装目录运行 `python -X utf8 connect_agent.py --apply
 
 测试使用隔离的数据目录，包含真实音视频合成、导出及版本约束检查，需要上面列出的媒体环境。它不会替你执行付费模型验收。
 
-前端开发可在 `frontend/` 中运行 `npm run dev`，API 代理到本机 8767 端口；后端需要单独启动。前端发布构建输出在 `web/`，不纳入版本控制。
+前端开发可在 `frontend/` 中运行 `npm run dev`，API 代理到本机工作台端口（默认 9297，可用 YINGXU_PORT 覆盖）；后端需要单独启动。前端发布构建输出在 `web/`，不纳入版本控制。
 
 [自动返修与精剪保留](docs/automatic-repair-v0.19.4.md) · [文稿与画面对应检查](docs/content-audit-v0.19.3.md) · [本机导出环境与 CPU 路径](docs/render-engine-v0.19.2.md) · [分轨返修、风格复用与工程验收](docs/studio-workflows-v0.19.md) · [组件、声音与导出检查](docs/creative-pipeline-v0.18.md) · [画面编辑与 OpenFilm 借鉴记录](docs/visual-editor-v0.17.md) · [工程结构与执行约束](docs/architecture.md) · [项目交接单](docs/project-handoff-v0.16.md)
 

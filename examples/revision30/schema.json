@@ -1,0 +1,94 @@
+{
+  "fps": 30,
+  "min_frames": 15,
+  "max_shots": 6,
+  "assets": {
+    "room": {
+      "start": 0,
+      "end": 22,
+      "moments": [
+        [
+          2,
+          6,
+          "手把装置移向窗边"
+        ]
+      ],
+      "windows": [
+        {
+          "start": 2.2,
+          "end": 5.2,
+          "quality": 83,
+          "reason": "画面清晰"
+        }
+      ]
+    },
+    "screen": {
+      "start": 0,
+      "end": 0,
+      "still": true
+    },
+    "alternate": {
+      "start": 0,
+      "end": 9
+    }
+  },
+  "units": [
+    {
+      "id": 1,
+      "name": "实测结果",
+      "frames": 150,
+      "recall": true,
+      "cues": [
+        [
+          0,
+          60,
+          "等了五分钟"
+        ],
+        [
+          60,
+          120,
+          "这是收到的消息"
+        ],
+        [
+          120,
+          150,
+          "再看装置"
+        ]
+      ],
+      "beats": [
+        {
+          "text": "展示消息",
+          "range": [
+            60,
+            120
+          ],
+          "assets": [
+            "screen"
+          ],
+          "min": 50
+        }
+      ],
+      "sound_intent": [
+        {
+          "range": [
+            55,
+            70
+          ],
+          "text": "结果出现",
+          "type": "cue",
+          "sounds": [
+            "chime"
+          ]
+        },
+        {
+          "range": [
+            100,
+            145
+          ],
+          "text": "要读清正文",
+          "type": "quiet"
+        }
+      ]
+    }
+  ]
+}

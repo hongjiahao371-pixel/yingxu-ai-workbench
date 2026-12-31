@@ -187,7 +187,8 @@ def shot_candidates(payload,rows,names):
             result.append({'kind':KINDS[2],'start':round(a,4),'end':round(b,4),'scene_id':scene['id'],
                 'take_ids':takes,'asset_id':asset['id'],'asset_name':asset.get('name',''),
                 'text':cap['text'],'caption_products':sorted(spoken),'description_products':sorted(shown),
-                'description':description[:1000],'source_seconds':round(scene.get('source_in',0)+(a+b)/2-start,4),
+                'description':description[:1000],'source_seconds':0 if asset.get('kind')=='image' else
+                    round(scene.get('source_in',0)+((a+b)/2-start)*scene.get('speed',1),4),
                 'evidence_kind':'saved_asset_description_only','media_verified':False,
                 'note':'口播字幕提及的型号与素材描述提及的型号不相交。描述可能旧、错误或画面有意对比；先检查实际选段画面，不能据此自动换镜头。',
                 'next_tool':'inspect_frame(project_id,asset_id,seconds=source_seconds)，再读取对应 storyboard/review_context'})
@@ -199,8 +200,9 @@ def payload_for(p,basis):
     mapping=draft.get('mapping',[]) if basis=='draft' else (p.get('voice_compilation') or {}).get('mapping',[])
     rows=selected_rows(mapping,caps) if mapping else [{'take_id':None,**c} for c in caps]
     return {'basis':basis,'script':p.get('script',''),'captions':caps,'rows':rows,'fps':p.get('fps',30),
-        'scenes':[] if basis=='draft' else [{k:s.get(k) for k in ('id','asset_id','source_in','frames')} for s in p.get('scenes',[])],
-        'assets':[{k:a.get(k,[] if k=='tags' else '') for k in ('id','name','description','tags')} for a in p.get('assets',[])]}
+        'scenes':[] if basis=='draft' else [dict(id=s['id'],asset_id=s['asset_id'],frames=s['frames'],
+            source_in=s.get('source_in',0),speed=s.get('speed',1)) for s in p.get('scenes',[])],
+        'assets':[{k:a.get(k,[] if k=='tags' else '') for k in ('id','name','kind','description','tags')} for a in p.get('assets',[])]}
 
 @lru_cache(maxsize=8)
 def _analyze(serialized):

@@ -1,0 +1,38 @@
+{
+  "segments": [
+    {
+      "id": 1,
+      "shots": [
+        [
+          "room",
+          0,
+          115,
+          1,
+          "still",
+          "cut"
+        ],
+        [
+          "screen",
+          0,
+          35,
+          1,
+          "still",
+          "cut"
+        ]
+      ],
+      "fx": [
+        [
+          115,
+          "chime"
+        ]
+      ],
+      "labels": [],
+      "music": [
+        2,
+        0,
+        -18
+      ],
+      "dips": []
+    }
+  ]
+}

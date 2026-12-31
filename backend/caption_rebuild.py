@@ -70,7 +70,7 @@ def prepare(p,args):
     q=copy.deepcopy(p);caps=[c for i,c in enumerate(q['captions']) if i not in selected]+rebuilt
     caps.sort(key=lambda c:c['start'])
     if any(b['start']<a['end']-.002 for a,b in zip(caps,caps[1:])):raise ValueError('重建会与现有字幕重叠')
-    issues=caption_layout.issues(rebuilt,(q.get('production') or {}).get('plan',{}).get('caption_size',48))
+    issues=caption_layout.project_issues(q,rebuilt)
     if issues:raise ValueError('重建字幕超过安全行宽，请按字音分组')
     caption_refine.apply_captions(p,q,caps)
     return q,{'take_id':take['take_id'],'evidence_id':eid,'replaced_indices':selected,'new_captions':rebuilt,

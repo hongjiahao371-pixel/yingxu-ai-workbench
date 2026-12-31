@@ -1,19 +1,19 @@
 {
-  "name": "aicut-workbench",
-  "version": "0.19.25",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "test": "node --test src/visual-labels.test.js"
-  },
-  "dependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "lucide-react": "^0.468.0"
-  },
-  "devDependencies": {
-    "vite": "^7.2.0"
-  }
+ "name": "aicut-workbench",
+ "version": "0.61.1",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "dev": "vite --host 127.0.0.1",
+  "build": "vite build",
+  "test": "node --test src/visual-labels.test.js src/cover-layout.test.js src/picture-check-utils.test.js src/review-utils.test.js src/review-handoff.test.js src/advice-utils.test.js src/rehearsal-utils.test.js src/director-utils.test.js src/continuity-utils.test.js src/aesthetics-utils.test.js src/screening-utils.test.js src/layer-time.test.js src/layer-source51.test.js src/layer-effects52.test.js src/color-utils.test.js src/color-gpu.test.js src/play-monitor.test.js src/play-ranges.test.js src/play-resources.test.js src/play-multi.test.js src/seek-scrub.test.js src/camera-reader.test.js src/native-packets.test.js src/native-timeline.test.js src/seek-burst.test.js src/native-matte.test.js src/native-plane.test.js src/storage-utils.test.js"
+ },
+ "dependencies": {
+  "react": "^19.2.0",
+  "react-dom": "^19.2.0",
+  "lucide-react": "^0.468.0"
+ },
+ "devDependencies": {
+  "vite": "^7.2.0"
+ }
 }

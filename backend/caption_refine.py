@@ -111,7 +111,7 @@ def build(p,args):
         if problem:unresolved.append({'index':i,'start':c['start'],'end':c['end'],'text':c['text'],'reason':problem})
         result.extend(rows)
     apply_captions(p,q,result)
-    overflow=caption_layout.issues(result,(q.get('production') or {}).get('plan',{}).get('caption_size',48))
+    overflow=caption_layout.project_issues(q,result)
     report={'revision':p['revision'],'before':len(caps),'after':len(result),'corrected_indices':corrections,
             'split_count':len(splits),'splits':splits,'unresolved':unresolved,'issues':overflow,
             'readability_candidates':caption_layout.readability(result),

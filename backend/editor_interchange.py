@@ -72,7 +72,11 @@ def _source_warnings(p):
     for s in p['scenes']:
         if any(s.get(k) for k in ('labels','title','finishing_grade','stabilize','mosaic','redactions','crop','denoise')) or s.get('exposure',0) or s.get('saturation',1)!=1:names.append(s['id'])
     if any(a.get('lut') for a in p['assets']):names.append('LUT')
-    return (['原片模式未转换标识、调色、LUT、增稳、裁剪或打码：'+str(len(names))+' 处；需保留外观请用成片画面模式。'] if names else [])
+    warnings=(['原片模式未转换标识、调色、LUT、增稳、裁剪或打码：'+str(len(names))+' 处；需保留外观请用成片画面模式。'] if names else [])
+    overlays=sum(len(s.get('overlays') or []) for s in p['scenes'])
+    if overlays:
+        warnings.append(f'原片模式仅交接主视频轨，未转换 {overlays} 项画中画或透明叠层。要保留这些画面，请先完整导出，再选择“保留成片画面”交接。')
+    return warnings
 
 def export_project(pid,task,revision,target='otio',mode='source',audio_layout='mix'):
     import opentimelineio as otio
@@ -116,7 +120,7 @@ def export_project(pid,task,revision,target='otio',mode='source',audio_layout='m
     audio_clip.media_reference.metadata['fcp_xml']={'media':{'audio':{'channelcount':'2','samplecharacteristics':{'depth':'24','samplerate':'48000'}}}}
     timeline.tracks.metadata['fcp_xml']={'media':{'video':{'format':{'samplecharacteristics':{'width':str(p['width']),'height':str(p['height']),'pixelaspectratio':'square','fielddominance':'none'}}}}}
     timeline.metadata['fcp_xml']=copy.deepcopy(dict(timeline.tracks.metadata['fcp_xml']))
-    warnings=_source_warnings(p) if not final else ['调色、标识、打码与字幕已烘焙进画面，按原镜头剪点分段，不能作为原生效果单独修改。']
+    warnings=_source_warnings(p) if not final else ['调色、标识、打码、字幕和叠层已合成到画面，按原镜头剪点分段，不能作为原生效果单独修改。']
     if audio_layout=='mix':warnings+=['声音交接为完整混音，不是原软件的可编辑分轨。']
     else:
         rows,audio_warnings=editor_audio.track_rows(p,folder,task,audio_layout,target)

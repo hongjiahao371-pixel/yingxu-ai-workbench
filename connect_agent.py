@@ -13,12 +13,13 @@ def read_object(path):
     if not isinstance(value,dict):raise ValueError('配置文件必须是 JSON 对象，未修改文件')
     return value
 
-def server_config(app_dir,python):
+def server_config(app_dir,python,toolset='core'):
     app_dir=Path(app_dir).resolve();python=Path(python).resolve()
     if not python.is_file():raise ValueError('Python 程序路径不存在')
     bridge=app_dir/'agent_mcp.py'
     if not bridge.is_file():raise ValueError('所选工作台目录没有 agent_mcp.py')
-    return {'type':'stdio','command':str(python),'args':['-X','utf8',str(bridge)],
+    if toolset not in ('core','full'):raise ValueError('toolset 仅支持 core 或 full')
+    return {'type':'stdio','command':str(python),'args':['-X','utf8',str(bridge),'--toolset',toolset],
             'env':{'PYTHONUTF8':'1'},'enabled':True,'timeoutMs':120000}
 
 def configure(config_path,entry,*,apply=False,replace=False,fallback_path=None):
@@ -84,12 +85,13 @@ def main(argv=None):
     parser.add_argument('--app-dir',type=Path,default=Path(__file__).resolve().parent)
     parser.add_argument('--python',type=Path,default=Path(sys.executable))
     parser.add_argument('--config',type=Path,default=Path.home()/'.zcode/cli/config.json')
+    parser.add_argument('--toolset',choices=('core','full'),default='core',help='MCP 工具集：core=15 项通用精简核心工具（推荐），full=全部 89 项传统工具')
     parser.add_argument('--apply',action='store_true',help='写入连接，保留其他设置并创建备份')
     parser.add_argument('--replace',action='store_true',help='允许更新已有同名连接')
     parser.add_argument('--check',action='store_true',help='实际检查本机桥接，不调用模型；不代表宿主会话已经重载')
     args=parser.parse_args(argv)
     try:
-        entry=server_config(args.app_dir,args.python)
+        entry=server_config(args.app_dir,args.python,toolset=args.toolset)
         result=configure(args.config,entry,apply=args.apply,replace=args.replace,
                          fallback_path=Path.home()/'.agents/mcp.json' if args.config==Path.home()/'.zcode/cli/config.json' else None)
         if args.check:result['bridge']=check_bridge(entry)

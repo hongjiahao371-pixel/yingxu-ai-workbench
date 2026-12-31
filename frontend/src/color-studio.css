@@ -1,0 +1,172 @@
+/* A native modal traps focus and keeps the main timeline inert. */
+dialog.cs54 {
+  --cs-bg:#111417;--cs-panel:#191d22;--cs-edge:#303740;--cs-lime:#c4f285;--cs-mute:#a2aebc;
+  width:min(97vw,1880px);height:min(96dvh,1180px);max-width:100%;max-height:100%;
+  margin:auto;padding:0;overflow:hidden;border:1px solid #3b434c;border-radius:12px;
+  font:13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;
+  color:#ecf0f4;background:var(--cs-bg);box-shadow:0 20px 90px #050608aa;color-scheme:dark;
+  accent-color:var(--cs-lime)
+}
+.cs54::backdrop {background:#05070bd6}
+.cs54 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#46505a transparent}
+.cs54 .cs-shell{display:flex;height:100%;flex-direction:column}
+.cs54 .cs-row{display:flex;align-items:center;gap:7px;min-width:0}
+.cs54 .cs-wrap{flex-wrap:wrap}
+.cs54 .cs-flex{flex:1}
+.cs54 button {
+  color:#ced7e2;display:inline-flex;justify-content:center;align-items:center;gap:5px;min-height:30px;
+  white-space:nowrap;margin:0;padding:5px 9px;background:none;border-radius:5px;
+  font:inherit;line-height:1.25;border:1px solid transparent
+}
+.cs54 button.cs-outline,.cs54 select,.cs54 input:not([type=range],[type=checkbox]) {
+ background:#252b32;color:#d6dee8;border:1px solid #39434d;border-radius:5px;padding:6px 8px
+}
+.cs54 input[type=checkbox]{margin:0;flex:none;width:14px;height:14px}
+.cs54 :is(input,select):focus-visible{outline:1px solid var(--cs-lime);outline-offset:1px}
+.cs54 button:not(:disabled):hover{background-color:#313844;color:#fff}
+.cs54 button[aria-pressed=true]{color:var(--cs-lime);background-color:#2b3929}
+.cs54 button.cs-cta{background-color:var(--cs-lime);color:#1a2711;font-weight:600;padding:7px 13px}
+.cs54 button.cs-cta:not(:disabled):hover{background-color:#dafaa5;color:#142409}
+.cs54 button:disabled{opacity:.4;cursor:not-allowed}
+.cs54 .cs-head,.cs54 .cs-foot{padding:10px 16px;background:var(--cs-panel);flex:none}
+.cs54 .cs-head{border-bottom:1px solid var(--cs-edge)}
+.cs54 .cs-foot{border-top:1px solid var(--cs-edge);color:var(--cs-mute)}
+.cs54 .cs-head h2{font-size:16px;letter-spacing:.4px;white-space:nowrap;margin-right:8px}
+.cs54 .cs-head>svg,.cs54 .cs-notice{color:var(--cs-lime)}
+.cs54 .cs-head select{width:min(42vw,480px);text-overflow:ellipsis}
+.cs54 small,.cs54 p{font-size:12px;color:var(--cs-mute);line-height:1.65;margin:0}
+.cs54 .cs-error{color:#f1aa9a;overflow:auto;max-height:50px}
+.cs54 .cs-body {
+ display:grid;grid-template-columns:minmax(0,1fr) clamp(362px,28vw,442px);
+ gap:10px;padding:10px;min-height:0;flex:1
+}
+.cs54 .cs-inspector,.cs54 .cs-view,.cs54 .cs-scopes{
+ display:flex;flex-direction:column;border-radius:8px;overflow:hidden;
+ border:1px solid var(--cs-edge);background:var(--cs-panel);min-height:0;min-width:0
+}
+.cs54 .cs-left-pane{
+ display:grid;grid-template-rows:minmax(0,1fr) clamp(140px,21dvh,245px);gap:10px;min-height:0;min-width:0
+}
+.cs54 .cs-tabs{padding:0 8px;gap:3px;flex:none;min-height:42px;border-bottom:1px solid var(--cs-edge)}
+.cs54 .cs-tabs button{padding:0 9px}
+.cs54 .cs-inspector .cs-tabs button{padding:0 5px;flex:1}
+.cs54 .cs-stage{
+ flex:1;position:relative;min-height:0;container-type:size;display:grid;
+ place-items:center;overflow:hidden;background:#090b0e
+}
+.cs54 .cs-picture{
+ position:relative;width:min(100cqw,calc(100cqh * var(--ratio)));aspect-ratio:var(--ratio);
+ touch-action:none;user-select:none;isolation:isolate;overflow:hidden
+}
+.cs54 .cs-picture>img,.cs54 svg.cs-region{position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none}
+.cs54 .cs-picture .cs-left{clip-path:inset(0 calc(100% - var(--wipe)) 0 0)}
+.cs54 .cs-badge,.cs54 .cs-refresh{
+ pointer-events:none;position:absolute;top:12px;left:12px;background:#0a0f14bf;color:#fff;border-radius:4px;
+ padding:3px 8px;font-size:12px
+}
+.cs54 .cs-right{left:auto;right:12px}
+.cs54 .cs-refresh{top:auto;bottom:12px;left:50%;transform:translateX(-50%)}
+.cs54 button.cs-divider,.cs54 button.cs-divider:not(:disabled):hover{
+ position:absolute;top:0;bottom:0;left:var(--wipe);transform:translateX(-50%);width:20px;
+ padding:0;cursor:ew-resize;color:#fff;background:transparent;touch-action:none;z-index:1
+}
+.cs54 .cs-divider::before{content:"";position:absolute;top:0;bottom:0;width:2px;background:#eff6f9;box-shadow:0 0 4px #0008}
+.cs54 .cs-divider i{
+ position:absolute;border-radius:18px;display:grid;place-content:center;
+ width:29px;height:29px;background:#101416d9;border:1px solid white;font:16px/1 sans-serif
+}
+.cs54 .cs-region{filter:drop-shadow(0 1px 2px #1118)}
+.cs54 .cs-region *{vector-effect:non-scaling-stroke}
+.cs54 .cs-move{cursor:move;stroke:#f3f8ff;fill:#a2eff208;stroke-width:1.5;pointer-events:all}
+.cs54 .cs-feather,.cs54 .cs-center{fill:none;stroke:var(--cs-lime);stroke-dasharray:5 5}
+.cs54 .cs-center{stroke-dasharray:none;stroke:#fff}
+.cs54 .cs-region circle{fill:var(--cs-lime);pointer-events:all;stroke:#151920;stroke-width:1.5}
+.cs54 .cs-transport{padding:5px 13px;border-top:1px solid var(--cs-edge);flex:none}
+.cs54 time{color:var(--cs-lime);font:600 14px/1.2 Consolas,monospace}
+.cs54 .cs-transport small{white-space:nowrap}
+.cs54 .cs-scopes{padding:6px 12px 12px;gap:9px}
+.cs54 .cs-stats{margin-left:auto;color:var(--cs-mute);font-size:12px}
+.cs54 .cs-plots{display:flex;gap:8px;min-height:0;flex:1}
+.cs54 .cs-vector{width:auto;height:100%;max-width:32%;aspect-ratio:1;object-fit:contain;background:#0f1317}
+.cs54 .cs-plot{flex:1;position:relative;margin:0 6px 4px 34px;background:#0f1317}
+.cs54 .cs-plot>span{position:absolute;left:0;right:0;height:1px;background:#2b353d;line-height:1px;
+ color:#90a0ad;font-size:11px;text-indent:-28px}
+.cs54 .cs-plot canvas{position:absolute;inset:0;width:100%;height:100%}
+.cs54 .cs-plot b{position:absolute;padding:2px 5px;font-size:11px}
+.cs54 .cs-tools{overflow:auto;flex:1;min-height:0;min-width:0;padding:15px 17px 20px;scrollbar-gutter:stable}
+.cs54 .cs-tools>*+*{margin-top:11px}
+.cs54 .cs-tools h4{font-weight:600;font-size:13px;color:#e3eaf2;margin:16px 0 7px}
+.cs54 .cs-tools h4:first-child{margin-top:0}
+.cs54 .cs-slider{
+ display:grid;grid-template-columns:74px minmax(50px,1fr) 58px;align-items:center;gap:8px;
+ min-height:35px;font-size:12px;color:#bec9d6
+}
+.cs54 .cs-slider>span{cursor:default;user-select:none}
+.cs54 .cs-slider input[type=number] {
+ text-align:right;font:13px/1.1 Consolas,monospace;padding:5px 5px;background:#12161b;border-color:#2e363f;
+ appearance:textfield;-moz-appearance:textfield
+}
+.cs54 .cs-slider input[type=number]::-webkit-inner-spin-button,
+.cs54 .cs-slider input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.cs54 input[type=range]{min-width:0;margin:0;padding:0;border:none}
+.cs54 .cs-slider input[type=range]{appearance:none;height:18px;background:none;cursor:pointer}
+.cs54 .cs-slider input[type=range]::-webkit-slider-runnable-track{
+ height:4px;border-radius:5px;background:var(--track,linear-gradient(90deg,#444b55,#929ba8))
+}
+.cs54 .cs-slider input[type=range]::-webkit-slider-thumb{
+ appearance:none;border-radius:50%;margin-top:-4px;width:12px;height:12px;background:#e5eaf0;
+ border:1px solid #363f49;box-shadow:0 1px 2px #0007
+}
+.cs54 .cs-slider [data-tone=temp]{--track:linear-gradient(90deg,#5b8bdb,#848d97,#e9b456)}
+.cs54 .cs-slider [data-tone=tint]{--track:linear-gradient(90deg,#65aa78,#848d97,#cc78b3)}
+.cs54 .cs-slider [data-tone=sat]{--track:linear-gradient(90deg,#636c78,#7b96d2,#c376b2,#dcab64)}
+.cs54 .cs-slider [data-tone=red]{--track:linear-gradient(90deg,#55a8b5,#848d97,#e17a76)}
+.cs54 .cs-slider [data-tone=green]{--track:linear-gradient(90deg,#cc78b3,#848d97,#70bd83)}
+.cs54 .cs-slider [data-tone=blue]{--track:linear-gradient(90deg,#e9b456,#848d97,#5b8bdb)}
+.cs54 .cs-wheels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cs54 .cs-wheels>div{display:grid;justify-items:center;gap:9px;min-width:0}
+.cs54 button.cs-wheel{
+ touch-action:none;position:relative;border:1px solid #4d5865;border-radius:50%;padding:0;
+ width:94%;max-width:110px;aspect-ratio:1;cursor:crosshair;
+ background:radial-gradient(circle,#81848b 3%,#0000 75%),conic-gradient(from 90deg,#e97974,#e7c875,#75c883,#68c4cc,#6287da,#c27cd0,#e97974)
+}
+.cs54 .cs-wheel>span{position:absolute;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;box-shadow:0 0 3px #191d22;border:2px solid white}
+.cs54 .cs-curve{width:100%;border:1px solid var(--cs-edge);background:#13171b;border-radius:6px}
+.cs54 summary{cursor:pointer;color:#bfcad5;padding:5px 0}
+.cs54 .cs-wrap label,.cs54 .cs-targets label,.cs54 .cs-result label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.cs54 .cs-targets{min-height:72px;max-height:36dvh;overflow:auto}
+.cs54 .cs-targets label,.cs54 .cs-result label{padding:6px;font-size:12px}
+.cs54 .cs-targets label:hover{background:#262d35}
+.cs54 .cs-targets span,.cs54 .cs-result span{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cs54 .cs-result{padding:6px 0;border-top:1px solid var(--cs-edge)}
+.cs54 .cs-result div{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-bottom:4px}
+.cs54 .cs-result img{width:100%;border-radius:3px}
+.cs54 .cs-pick-actions{position:sticky;bottom:-20px;background:var(--cs-panel);padding:9px 0;border-top:1px solid var(--cs-edge)}
+.cs54 .cs-pick-actions p{margin-bottom:5px}
+@media(max-width:1040px){
+ .cs54 .cs-stats{font-size:11px}
+ .cs54 .cs-head small{display:none}
+ .cs54 .cs-scopes{padding-inline:5px}
+ .cs54 .cs-scopes button{padding-inline:5px}
+}
+@media(max-height:730px) and (min-width:841px) {
+ dialog.cs54{width:100vw;height:100dvh;border-radius:0}
+ .cs54 .cs-left-pane{grid-template-rows:minmax(0,1fr) 124px}
+ .cs54 .cs-head,.cs54 .cs-foot{padding:6px 10px}
+}
+@media(max-width:840px),(max-height:520px) {
+ dialog.cs54{width:100vw;height:100dvh;border-radius:0}
+ .cs54 .cs-body{display:block;overflow:auto;padding:6px}
+ .cs54 .cs-left-pane{grid-template-rows:clamp(258px,58vw,480px) 148px;margin-bottom:8px}
+ .cs54 .cs-inspector{min-height:400px;overflow:visible}
+ .cs54 .cs-inspector .cs-tools{overflow:visible;padding:12px}
+ .cs54 .cs-head,.cs54 .cs-foot{padding:6px 8px;gap:4px;flex-wrap:wrap}
+ .cs54 .cs-foot{font-size:12px}
+ .cs54 .cs-foot>span:first-child{width:100%}
+ .cs54 .cs-scopes>.cs-row{gap:4px}
+ .cs54 .cs-transport{padding-inline:6px;gap:4px}
+ .cs54 .cs-tabs{overflow-x:auto;padding-inline:5px}
+ .cs54 .cs-transport small{display:none}
+ .cs54 .cs-tabs button{padding-inline:5px}
+ .cs54 .cs-pick-actions{bottom:-6px}
+}

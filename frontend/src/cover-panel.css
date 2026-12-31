@@ -1,0 +1,81 @@
+.cover-panel{
+  --cov-accent:var(--green,#c4f285);
+  --cov-height:clamp(288px,calc(100vh - 464px),680px);
+  color:#dce2e9;
+  font-size:12px;
+  padding-bottom:24px;
+}
+.cov-toolbar,.cov-source,.cov-layout,.cov-choices,.cov-swatches,.cov-row,.cov-hint{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.cov-toolbar{padding:0 0 14px;gap:14px;flex-wrap:wrap}
+.cov-size,.cov-row output{font-variant-numeric:tabular-nums;color:#c4cdd8}
+.cov-state{color:#9ca7b4;font-size:11px;margin-right:auto}
+.cov-choices{padding:3px;gap:2px;border:1px solid #303844;background:#12161b;border-radius:8px}
+.cov-choices button{display:grid;place-items:center;flex:1;padding:7px;color:#abb6c2;font-weight:500;border-radius:5px;white-space:nowrap;font-size:11px}
+.cov-choices button:hover{background:#293139}
+.cov-choices button[aria-pressed=true],.cov-zoom button[aria-pressed=true]{background:#2a382a;color:var(--cov-accent)}
+.cov-toolbar .cov-choices button{min-width:68px;font-size:13px}
+.cov-grid{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:16px;align-items:start}
+.cov-work,.cov-settings{min-width:0;background:var(--panel,#191d23);border:1px solid var(--line,#2b3038);border-radius:10px}
+.cov-work{overflow:hidden}
+.cov-source{padding:12px 14px}
+.cov-source select{flex:1;min-width:0;padding:8px;text-overflow:ellipsis;font-size:12px}
+.cov-source select option{font-size:12px}
+.cov-stage{
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:100%;
+  height:calc(var(--cov-height) + 32px);
+  padding:16px;
+  isolation:isolate;
+  background:radial-gradient(#252933 1px,transparent 1px) center/16px 16px,#0c0f13;
+}
+.cov-paper{position:relative;width:min(100%,calc(var(--cov-height) * var(--cover-ratio)));box-shadow:0 3px 24px #0008}
+.cov-paper canvas{display:block;width:100%;height:auto;cursor:grab;touch-action:none;user-select:none}
+.cov-paper canvas:active{cursor:grabbing}
+.cov-paper canvas:focus-visible{outline:2px solid var(--cov-accent);outline-offset:4px}
+.cov-guides{position:absolute;inset:6.5% 5.5%;pointer-events:none;border:1px dashed #fff9;box-shadow:0 0 0 1px #1114}
+.cov-placeholder{position:absolute;inset:12%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#9caabc;line-height:1.8;text-align:center}
+.cov-row{white-space:nowrap;color:#b0bbc8}
+.cov-row svg{flex-shrink:0}
+.cov-row>input[type=range]{flex:1;min-width:28px}
+.cov-row output{text-align:right;min-width:38px;font-size:11px}
+.cov-time{padding:12px 13px 0;gap:6px}
+.cov-time button{display:grid;place-items:center;padding:3px}
+.cov-time output{margin-left:6px}
+.cov-zoom{padding:13px 15px}
+.cov-hint{margin:0 15px 15px;gap:7px;color:#96a2b0;font-size:11px;line-height:1.7}
+.cov-hint svg{flex-shrink:0}
+.cov-note{font-size:11px;line-height:1.65;color:#edcf94}
+.cov-work .cov-note{padding:0 15px 12px}
+.cov-settings{display:grid;padding:16px;gap:14px}
+.cov-settings label{display:grid;gap:7px;color:#b4bfca}
+.cov-settings input:not([type=range]),.cov-settings textarea{padding:8px;font-size:13px}
+.cov-swatches{gap:12px;margin:0 2px}
+.cov-swatches button{width:19px;height:19px;border-radius:50%;outline-offset:3px}
+.cov-swatches button[aria-pressed=true]{outline:1px solid #d9e0e6}
+.cov-swatches button:focus-visible{outline:2px solid var(--cov-accent)}
+.cov-settings input[type=color]{margin-left:auto;height:28px;width:38px;padding:1px 3px;cursor:pointer}
+.cov-layout{justify-content:space-between;gap:8px}
+.cov-layout .cov-choices:first-child{flex:1}
+.cov-proof{border-top:1px solid #303844;display:grid;gap:11px;padding-top:14px;color:#b4bfca}
+.cov-proof canvas{background:#0b0e13;width:150px;height:auto;max-width:100%;justify-self:center;border-radius:4px}
+@media(max-width:1180px){
+  .cov-grid{gap:11px;grid-template-columns:minmax(0,1fr) 274px}
+  .cov-settings{padding:12px;gap:12px}
+  .cov-layout button{padding:6px 5px}
+  .cov-toolbar{gap:10px}
+  .cov-toolbar .cov-choices button{min-width:53px}
+  .cov-zoom{gap:6px}
+}
+@media(max-width:840px){
+  .cov-grid{grid-template-columns:minmax(0,1fr)}
+  .cov-state{order:4;width:100%}
+  .cov-size{margin-right:auto}
+  .cov-zoom{flex-wrap:wrap}
+  .cov-source{flex-wrap:wrap}
+}
