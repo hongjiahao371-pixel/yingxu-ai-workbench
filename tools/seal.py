@@ -12,6 +12,9 @@ TYPES = {'.md', '.py', '.txt', '.ps1', '.cmd', '.css', '.jsx', '.js', '.html', '
 ROOT_TYPES = {'.md', '.py', '.txt', '.ps1', '.cmd'}
 MANIFEST = 'Package.sha256'
 REQUIRED = {
+    'LICENSE.txt', 'README.md', 'BRAND.md', 'CONTRIBUTING.md', 'CLA.md',
+    'licenses/frontend-notices.txt', 'licenses/OpenFilm-library.md',
+    'frontend/src/main.jsx', 'frontend/package.json', 'frontend/package-lock.json',
     'launch.py', 'wb_port.py', 'requirements.txt', 'backend/runtime.py', 'backend/server.py',
     'Install-workbench.ps1', 'Start-workbench.ps1', 'Workbench-runtime.ps1',
     '打开工作台.cmd', '安装映序.cmd', '安装说明.md', 'web/index.html',

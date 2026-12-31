@@ -1,5 +1,7 @@
 # 映序 · AI Agent 剪辑工作台
 
+[MPL-2.0 许可证](LICENSE.txt)　[品牌使用规范](BRAND.md)　[参与贡献](CONTRIBUTING.md)　[贡献者协议](CLA.md)
+
 [0.61 磁盘管理与备份恢复](0.61使用说明.md)　[0.60 原片合成与主体蒙版](0.60使用说明.md)　[0.59 原生合成与随机定位](0.59使用说明.md)　[0.58 原片直读与多轨预览](0.58使用说明.md)　[0.57 播放与定位](0.57使用说明.md)　[0.56 全片 GPU 合成与 4K 主体](0.56使用说明.md)　[0.55 实时调色与主体分割](0.55使用说明.md)　[0.54 调色台与跨镜匹配](0.54使用说明.md)　[0.53 联动剪辑与复合镜头](0.53使用说明.md)　[0.51 原片与跟踪](0.51使用说明.md)　[0.50 多轨精修](0.50使用说明.md)　[安装指南](安装说明.md)　[MiniMax 使用说明](0.47使用说明.md)
 
 实拍复核已加入模型设置。可导入同一组素材的两份本地报告，对照逐镜选画、动作连续性、局部 RGB 与分轨量测。具体操作见 docs/实拍复核-0.26.md。
@@ -198,4 +200,28 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-workbench.ps1 
 
 仓库仅包含源码、样式预设、测试、启动文件和通用文档。不包含 `data/`、客户文稿/口播/素材、成片、API 密钥、运行日志、模型权重、字体、LUT 或本机专用连接配置。
 
-Concat 为可选的独立外部工具，工作台通过其接口连接；本仓库未包含 Concat 源码或安装程序。OpenFilm 声音目录及下载音频的来源、CC0 许可见 [库声明](licenses/OpenFilm-library.md)，不代表 OpenFilm 软件整体采用 CC0。各第三方依赖适用其自身许可证。当前仓库未选择开源许可证。
+## 许可与分发
+
+除另有标明的内容外，映序的原创源码、构建脚本、测试、示例、预设和文档采用 [Mozilla Public License 2.0](LICENSE.txt)（`SPDX-License-Identifier: MPL-2.0`）。以下声明适用于上述文件，包括没有单独文件头的文件。
+
+> This Source Code Form is subject to the terms of the Mozilla Public
+> License, v. 2.0. If a copy of the MPL was not distributed with this
+> file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+- **剪片与商用**　可以使用映序制作收费课程、客户视频和商业广告。仅使用工作台剪辑，不会让你的原片、工程或成片自动适用 MPL。所用音乐、字体等素材的权利请自行确认。
+- **分发与修改**　分发受 MPL 覆盖的文件时，请保留许可和相关声明。分发安装包或压缩后的网页代码时，请告知接收者如何取得对应版本的受许可源码（包括你对这些文件的修改）。独立编写且不含 MPL 代码的新文件可采用其他许可。详见许可证第 3 节。
+- **取得源码**　按本仓库脚本生成的 Windows 包内含可编辑的 Python 源码和 `frontend/src/` 前端源码。构建工具见[项目仓库](https://github.com/hongjiahao371-pixel/yingxu-ai-workbench)。如另行打包，请向接收者提供与所发版本匹配的源码或获取方式。
+- **品牌与贡献**　[品牌使用规范](BRAND.md)说明如何标注来源与兼容关系。参与上游开发请阅读[贡献指南](CONTRIBUTING.md)和[贡献者协议](CLA.md)。
+
+### 第三方内容
+
+第三方材料保留各自许可。下表列出安装包和仓库中容易与映序本身混淆的部分。
+
+| 内容 | 来源与许可 |
+| --- | --- |
+| 预构建前端所用的 React、React DOM、Scheduler、Lucide React 和 Vite 运行时代码 | [前端第三方声明](licenses/frontend-notices.txt) |
+| Windows 包内的 YuNet 与 SlimSAM 模型 | [YuNet 的 MIT 许可](backend/detectors/license.txt) · [SlimSAM 的 Apache-2.0 说明](backend/detectors/slimsam.txt) |
+| `presets/openfilm-audio.json` 所用目录及按需获取的音频 | [OpenFilm 素材库声明](licenses/OpenFilm-library.md)，其中的 CC0 声明仅适用于所列素材 |
+| 外部程序、可选模型及其他依赖 | [开发与依赖说明](开发与依赖说明.txt) · [声音引擎来源](声音引擎来源.txt) · [视觉引擎说明](视觉引擎说明.md) |
+
+Concat 是可选的独立外部工具，映序通过其接口连接。仓库不含 Concat 源码或安装程序。
